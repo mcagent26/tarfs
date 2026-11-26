@@ -1,0 +1,13 @@
+/target/
+/dist/
+*.dmg
+macos-fskit-ext/.build/
+macos-fskit-ext/.swiftpm/
+macos-fskit-ext/Products/
+*.DS_Store
+*.code-workspace
+*client_secret*.json
+*token*.json
+*.credentials
+.local_credentials/
+

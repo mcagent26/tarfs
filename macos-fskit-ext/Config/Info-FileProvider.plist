@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>TarFS File Provider</string>
+    <key>CFBundleExecutable</key>
+    <string>TarFSFileProvider</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.tarfs.macos.fileprovider</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>TarFSFileProviderExtension</string>
+    <key>CFBundlePackageType</key>
+    <string>XPC!</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key>
+        <string>com.apple.fileprovider-nonui</string>
+        <key>NSExtensionPrincipalClass</key>
+        <string>TarFSMacExtension.TarFSFileProviderExtension</string>
+        <key>NSExtensionFileProviderActions</key>
+        <array>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>com.tarfs.action.snapshot</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Take TarFS Snapshot...</string>
+            </dict>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>com.tarfs.action.backup</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Backup Vault to Cloud...</string>
+            </dict>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>com.tarfs.action.clone</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Clone Mount View...</string>
+            </dict>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>com.tarfs.action.merge</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Merge Another View into This Mount...</string>
+            </dict>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>com.tarfs.action.resolve.local</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Resolve Conflict: Keep Local Version</string>
+            </dict>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>com.tarfs.action.resolve.incoming</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Resolve Conflict: Take Incoming Version</string>
+            </dict>
+            <dict>
+                <key>NSExtensionFileProviderActionIdentifier</key>
+                <string>com.tarfs.action.resolve.both</string>
+                <key>NSExtensionFileProviderActionName</key>
+                <string>Resolve Conflict: Keep Both Versions</string>
+            </dict>
+        </array>
+    </dict>
+</dict>
+</plist>

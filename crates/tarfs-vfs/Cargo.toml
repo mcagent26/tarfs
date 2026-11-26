@@ -1,0 +1,24 @@
+[package]
+name = "tarfs-vfs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+bytes.workspace = true
+uuid.workspace = true
+chrono.workspace = true
+hex.workspace = true
+blake3.workspace = true
+rusqlite.workspace = true
+lru.workspace = true
+libc = "0.2"
+tarfs-crypto.workspace = true
+tarfs-tar.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

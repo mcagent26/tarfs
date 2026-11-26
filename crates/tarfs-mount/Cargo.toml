@@ -1,0 +1,29 @@
+[package]
+name = "tarfs-mount"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[dependencies]
+anyhow.workspace = true
+blake3.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+zeroize.workspace = true
+tarfs-crypto.workspace = true
+tarfs-tar.workspace = true
+tarfs-vfs.workspace = true
+
+[features]
+default = []
+fuse = []
+
+[dev-dependencies]
+tempfile.workspace = true
+hex.workspace = true

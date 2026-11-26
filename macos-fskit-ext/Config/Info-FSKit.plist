@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>TarFS FSKit Module</string>
+    <key>CFBundleExecutable</key>
+    <string>TarFSKit</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.tarfs.macos.fskit</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>TarFSKitExtension</string>
+    <key>CFBundlePackageType</key>
+    <string>XPC!</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>EXAppExtensionAttributes</key>
+    <dict>
+        <key>EXExtensionPointIdentifier</key>
+        <string>com.apple.fskit.fsmodule</string>
+        <key>EXExtensionPrincipalClass</key>
+        <string>TarFSMacExtension.TarFSKitExtension</string>
+        <key>FSShortName</key>
+        <string>tarfs</string>
+        <key>FSSupportsBlockResources</key>
+        <false/>
+        <key>FSSupportsServerURLs</key>
+        <true/>
+    </dict>
+</dict>
+</plist>
