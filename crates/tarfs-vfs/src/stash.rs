@@ -1,5 +1,6 @@
 //! Encrypted local CoW stash for offline unmount without leaving plaintext on disk.
 
+use tarfs_crypto::sync::MutexExt;
 use anyhow::{Context, Result};
 use chrono::Utc;
 use std::fs;
@@ -37,7 +38,7 @@ impl TarFsView {
     /// Seal all uncommitted CoW dirty entries into an AEAD-encrypted local delta stash
     /// (`stash.tar` + `stash.idx.enc`) and remove plaintext staging/WAL files.
     pub fn seal_dirty_to_stash(&self) -> Result<usize> {
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock_checked()?;
         if guard.wal.dirty.is_empty() {
             return Ok(0);
         }
@@ -116,7 +117,7 @@ impl TarFsView {
         let upper_dir = self.cache_dir.join("upper");
         create_dir_all_private(&upper_dir)?;
 
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock_checked()?;
         let mut restored = 0usize;
         let mut created_staging_paths = Vec::new();
 

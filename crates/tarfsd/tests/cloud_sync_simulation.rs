@@ -5,6 +5,7 @@
 //!
 //! Note: This suite is explicitly a local folder simulation of cloud sync client behaviors
 //! (e.g. Google Drive, OneDrive, Dropbox sync engines), not validation against live cloud providers.
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use std::sync::Arc;

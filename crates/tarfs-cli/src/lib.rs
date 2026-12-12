@@ -1,4 +1,5 @@
 //! `tarfs-cli` library components: command definitions, prompt handling, and domain submodules.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 pub mod commands;
 pub mod handlers;

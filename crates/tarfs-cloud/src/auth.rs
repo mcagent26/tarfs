@@ -1,5 +1,6 @@
 //! Authentication and token management for remote cloud providers.
 
+use tarfs_crypto::sync::MutexExt;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tarfs_crypto::keychain::KeychainProvider;
@@ -56,7 +57,7 @@ impl OAuthTokenManager {
         let bridge = AsyncBridge::default();
         let mut mgr = Self::new("", "", "", "", bridge);
         mgr.is_static = true;
-        *mgr.cached_access_token.lock().unwrap() = Some((
+        *mgr.cached_access_token.lock_or_recover() = Some((
             Zeroizing::new(token.to_string()),
             Instant::now() + Duration::from_secs(3600 * 24 * 365),
             Duration::from_secs(60),
@@ -81,7 +82,7 @@ impl OAuthTokenManager {
                 if let Ok(token_str) = String::from_utf8(bytes) {
                     let trimmed = token_str.trim();
                     if !trimmed.is_empty() {
-                        *self.refresh_token.lock().unwrap() = Zeroizing::new(trimmed.to_string());
+                        *self.refresh_token.lock_or_recover() = Zeroizing::new(trimmed.to_string());
                         break;
                     }
                 }
@@ -104,7 +105,7 @@ impl OAuthTokenManager {
     /// Persist the current refresh token to OS keychain if configured.
     pub fn save_to_keychain(&self, keychain: &dyn KeychainProvider) -> Result<(), CloudError> {
         if let Some(account) = &self.keychain_account {
-            let tok = self.refresh_token.lock().unwrap();
+            let tok = self.refresh_token.lock_or_recover();
             keychain
                 .store_secret("tarfs-cloud", account, tok.as_bytes())
                 .map_err(|e| CloudError::Auth(format!("Failed to persist refresh token to keychain: {e}")))?;
@@ -114,7 +115,7 @@ impl OAuthTokenManager {
 
     /// Get the current refresh token (zeroized on drop).
     pub fn refresh_token(&self) -> Zeroizing<String> {
-        self.refresh_token.lock().unwrap().clone()
+        self.refresh_token.lock_or_recover().clone()
     }
 
     fn is_cached_valid(tok_entry: &(Zeroizing<String>, Instant, Duration), now: Instant) -> bool {
@@ -125,7 +126,7 @@ impl OAuthTokenManager {
     pub fn get_access_token(&self) -> Result<Zeroizing<String>, CloudError> {
         let now = Instant::now();
         {
-            let cached = self.cached_access_token.lock().unwrap();
+            let cached = self.cached_access_token.lock_or_recover();
             if let Some(entry) = cached.as_ref() {
                 if Self::is_cached_valid(entry, now) {
                     return Ok(entry.0.clone());
@@ -160,15 +161,15 @@ impl OAuthTokenManager {
                 "Cannot refresh a static access token without an OAuth refresh token.".to_string(),
             ));
         }
-        let _guard = self.refresh_lock.lock().unwrap();
+        let _guard = self.refresh_lock.lock_or_recover();
         self.do_refresh_under_lock()
     }
 
     fn refresh_locked(&self, failed_token: Option<&str>) -> Result<Zeroizing<String>, CloudError> {
-        let _guard = self.refresh_lock.lock().unwrap();
+        let _guard = self.refresh_lock.lock_or_recover();
         let now = Instant::now();
         {
-            let cached = self.cached_access_token.lock().unwrap();
+            let cached = self.cached_access_token.lock_or_recover();
             if let Some(entry) = cached.as_ref() {
                 let matches_failed = failed_token.is_some_and(|ft| entry.0.as_str() == ft);
                 if !matches_failed && Self::is_cached_valid(entry, now) {
@@ -180,7 +181,7 @@ impl OAuthTokenManager {
     }
 
     fn do_refresh_under_lock(&self) -> Result<Zeroizing<String>, CloudError> {
-        let refresh_tok = self.refresh_token.lock().unwrap().clone();
+        let refresh_tok = self.refresh_token.lock_or_recover().clone();
         let client_id = self.client_id.clone();
         let client_secret = self.client_secret.clone();
         let token_url = self.token_url.clone();
@@ -274,14 +275,14 @@ impl OAuthTokenManager {
             Ok(res) => res,
             Err(e) => {
                 if matches!(e, CloudError::Auth(_)) {
-                    *self.cached_access_token.lock().unwrap() = None;
+                    *self.cached_access_token.lock_or_recover() = None;
                 }
                 return Err(e);
             }
         };
 
         if let Some(new_rf) = new_refresh {
-            *self.refresh_token.lock().unwrap() = Zeroizing::new(new_rf.clone());
+            *self.refresh_token.lock_or_recover() = Zeroizing::new(new_rf.clone());
             if let Some((ref acct, ref kc)) = self.persist_keychain {
                 if let Err(e) = kc.store_secret("com.tarfs.cloud", acct, new_rf.as_bytes()) {
                     tracing::warn!("Failed to persist rotated refresh token to keychain: {e}");
@@ -291,7 +292,7 @@ impl OAuthTokenManager {
 
         let margin = Duration::from_secs((expires_in / 5).min(60));
         let expiry = Instant::now() + Duration::from_secs(expires_in);
-        *self.cached_access_token.lock().unwrap() = Some((new_access.clone(), expiry, margin));
+        *self.cached_access_token.lock_or_recover() = Some((new_access.clone(), expiry, margin));
         Ok(new_access)
     }
 }

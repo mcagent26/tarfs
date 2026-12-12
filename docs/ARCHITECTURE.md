@@ -8,6 +8,7 @@ TarFS stores versioned, encrypted datasets in either **Mode A (Local Cloud Sync 
 > **Document Organization**:
 > - **`docs/ARCHITECTURE.md` (this document)**: High-level system architecture, storage formats, cloud/mount operational modes, and module responsibilities.
 > - **[`docs/MACOS_UI_DESIGN.md`](docs/MACOS_UI_DESIGN.md)**: Component UI/UX design specification for the native macOS desktop and menu bar application (`TarFS.app`).
+> - **[`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)**: Implementation roadmap, verification status, and cross-module change tracking.
 
 ---
 
@@ -516,6 +517,7 @@ TarFS/
 ├── docs/
 │   ├── ARCHITECTURE.md         # System architecture & component specification (this document)
 │   ├── MACOS_UI_DESIGN.md      # macOS Desktop & Menu Bar UI/UX design specification (TarFS.app)
+│   ├── IMPLEMENTATION_PLAN.md  # Implementation roadmap, verification status & change tracking
 │   ├── USER_MANUAL.md          # End-to-end user & multi-machine cloud-sync manual
 │   ├── DEVELOPER_TESTING_GUIDE.md # Developer testing & live verification guide
 │   └── BENCHMARK_REPORT.md     # Empirical storage, VFS, and mounted benchmark report

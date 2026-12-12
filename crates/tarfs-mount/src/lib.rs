@@ -1,4 +1,5 @@
 //! `tarfs-mount`: OS Mount Adapters & Extension Bridge (`macOS FSKit / FinderSync`, C-FFI, Local Projection).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 pub mod extension;
 pub mod ffi;

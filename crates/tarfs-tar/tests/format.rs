@@ -1,4 +1,5 @@
 //! Archive format, offsets, padding, random reads, cache behaviour and writer input rejection.
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 

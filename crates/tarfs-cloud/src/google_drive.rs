@@ -1,5 +1,6 @@
 //! Google Drive remote storage provider using Google Drive REST API v3.
 
+use tarfs_crypto::sync::MutexExt;
 use anyhow::{anyhow, Context, Result};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -460,14 +461,14 @@ impl GoogleDriveProvider {
     pub fn get_or_create_subfolder(&self, parent_id: &str, folder_name: &str) -> Result<String, CloudError> {
         let cache_key = format!("{parent_id}/{folder_name}");
         {
-            let cache = self.folder_cache.lock().unwrap();
+            let cache = self.folder_cache.lock_or_recover();
             if let Some(id) = cache.folders.get(&cache_key) {
                 return Ok(id.clone());
             }
         }
 
         if let Some((id, _)) = self.find_file_in_parent(parent_id, folder_name)? {
-            let mut cache = self.folder_cache.lock().unwrap();
+            let mut cache = self.folder_cache.lock_or_recover();
             cache.folders.insert(cache_key, id.clone());
             return Ok(id);
         }
@@ -507,7 +508,7 @@ impl GoogleDriveProvider {
         })?;
 
         let created_id = id.to_string();
-        let mut cache = self.folder_cache.lock().unwrap();
+        let mut cache = self.folder_cache.lock_or_recover();
         cache.folders.insert(cache_key, created_id.clone());
         Ok(created_id)
     }
@@ -1007,7 +1008,7 @@ impl RemoteStorageProvider for GoogleDriveProvider {
                     }
                 }
             }
-            *self.folder_cache.lock().unwrap() = FolderCache::default();
+            *self.folder_cache.lock_or_recover() = FolderCache::default();
             Ok(deleted)
         })
     }

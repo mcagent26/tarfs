@@ -1,7 +1,15 @@
 //! Integration tests for Snapshot Atomicity, WAL Clearing, Fault Injection,
 //! Cryptographically Verified Backups, and Restorable Checkpoints.
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
+
+/// Root bypasses POSIX permission checks, so tests that rely on chmod to inject
+/// failures cannot observe them. Such tests skip when running as root.
+fn running_as_root() -> bool {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() == 0 }
+}
 use tarfs_vfs::*;
 
 fn setup_vault() -> (tempfile::TempDir, std::sync::Arc<VaultManager>) {
@@ -48,6 +56,10 @@ fn test_snapshot_clean_and_dirty_lifecycle() {
 
 #[test]
 fn test_snapshot_atomicity_and_recovery() {
+    if running_as_root() {
+        eprintln!("skipping {}: root bypasses permission checks", module_path!());
+        return;
+    }
     let (_tmp, mgr) = setup_vault();
     let view = mgr.open_view("main").unwrap();
 

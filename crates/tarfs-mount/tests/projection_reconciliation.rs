@@ -2,6 +2,7 @@
 //!
 //! Verifies external create, modify, delete, rename, conflict edits,
 //! idempotence, virtual control protection, and read-only mount enforcement.
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use tarfs_mount::{ LocalMountHandle, MountMode, TarFsMount };

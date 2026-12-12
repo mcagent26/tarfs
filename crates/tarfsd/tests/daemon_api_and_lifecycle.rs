@@ -1,5 +1,6 @@
 //! Comprehensive integration test suite for `tarfsd` REST API endpoints, 3-way merge strategies,
 //! mount leases, and lifecycle management.
+#![allow(clippy::disallowed_methods)]
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};

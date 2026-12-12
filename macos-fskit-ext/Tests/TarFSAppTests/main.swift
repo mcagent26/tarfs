@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Combine
 import Network
 @testable import TarFSAppCore
 
@@ -279,6 +280,26 @@ private func runAllTests() async throws {
     assertTrue(mountOk, "mountView should succeed")
     assertTrue(vm.discoveredVaults.first?.isMounted == true, "discoveredVaults must update to mounted immediately after mountView")
     print("  ✓ ViewModel init -> refreshStatus -> mount updates discoveredVaults")
+
+    // Memory-growth regression: identical poll results must not re-fire @Published subscribers
+    // (each fire rebuilds AppKit panels and leaks AppKit KVO bookkeeping every 3s poll).
+    await vm.refreshStatus()
+    var pollFires = (views: 0, discovered: 0, detached: 0, connected: 0, statusText: 0)
+    let pollSinks = [
+        vm.$views.dropFirst().sink { _ in pollFires.views += 1 },
+        vm.$discoveredVaults.dropFirst().sink { _ in pollFires.discovered += 1 },
+        vm.$detachedMounts.dropFirst().sink { _ in pollFires.detached += 1 },
+        vm.$daemonConnected.dropFirst().sink { _ in pollFires.connected += 1 },
+        vm.$daemonStatusText.dropFirst().sink { _ in pollFires.statusText += 1 },
+    ]
+    for _ in 0..<5 { await vm.refreshStatus() }
+    assertEqual(pollFires.views, 0, "unchanged poll must not republish views")
+    assertEqual(pollFires.discovered, 0, "unchanged poll must not republish discoveredVaults")
+    assertEqual(pollFires.detached, 0, "unchanged poll must not republish detachedMounts")
+    assertEqual(pollFires.connected, 0, "unchanged poll must not republish daemonConnected")
+    assertEqual(pollFires.statusText, 0, "unchanged poll must not republish daemonStatusText")
+    pollSinks.forEach { $0.cancel() }
+    print("  ✓ Unchanged status polls do not republish @Published state")
 
     // Snapshot failure auto-stashes encrypted locally, unmounts, and locks with status notice
     failSnapshot = true

@@ -1,5 +1,6 @@
 //! Random-access encrypted `.tar` reader with an in-memory LRU chunk cache (`ratarmount` style).
 
+use tarfs_crypto::sync::{MutexExt, RwLockExt};
 use anyhow::{ anyhow, Context, Result };
 use lru::LruCache;
 use std::collections::HashMap;
@@ -67,7 +68,7 @@ impl TracedFile {
             self.inner.read_exact_at(buf, offset)?;
             self.counters.bytes.fetch_add(buf.len() as u64, Ordering::Relaxed);
             if let Some(t) = &self.trace {
-                t.lock().unwrap().push((self.path.clone(), offset, buf.len() as u64));
+                t.lock_or_recover().push((self.path.clone(), offset, buf.len() as u64));
             }
             Ok(())
         }
@@ -79,7 +80,7 @@ impl TracedFile {
             f_clone.read_exact(buf)?;
             self.counters.bytes.fetch_add(buf.len() as u64, Ordering::Relaxed);
             if let Some(t) = &self.trace {
-                t.lock().unwrap().push((self.path.clone(), offset, buf.len() as u64));
+                t.lock_or_recover().push((self.path.clone(), offset, buf.len() as u64));
             }
             Ok(())
         }
@@ -104,7 +105,7 @@ struct LocalTarPin {
 
 impl Drop for LocalTarPin {
     fn drop(&mut self) {
-        if let Ok(mut map) = self.pinned_tars.lock() {
+        { let mut map = self.pinned_tars.lock_or_recover();
             if let Some((count, _)) = map.get_mut(&self.layer_id) {
                 *count = count.saturating_sub(1);
                 if *count == 0 {
@@ -161,7 +162,7 @@ impl IndexedTarReader {
 
     /// Toggle the decrypted `chunk_cache` at runtime (e.g., enabled only for on-demand FSKit/FileProvider mounts).
     pub fn set_chunk_cache_enabled(&self, enabled: bool) {
-        if let Ok(mut guard) = self.chunk_cache.lock() {
+        { let mut guard = self.chunk_cache.lock_or_recover();
             if enabled {
                 if guard.is_none() {
                     *guard = Some(LruCache::new(self.chunk_cache_cap));
@@ -173,10 +174,7 @@ impl IndexedTarReader {
     }
 
     pub fn is_chunk_cache_enabled(&self) -> bool {
-        self.chunk_cache
-            .lock()
-            .map(|g| g.is_some())
-            .unwrap_or(false)
+        self.chunk_cache.lock_or_recover().is_some()
     }
 
     /// Enable or disable zero-local-tar stream mode.
@@ -218,8 +216,9 @@ impl IndexedTarReader {
 
     fn is_locally_pinned(&self, layer_id: &str) -> bool {
         self.pinned_tars
-            .lock()
-            .map(|m| m.get(layer_id).map(|(c, _)| *c > 0).unwrap_or(false))
+            .lock_or_recover()
+            .get(layer_id)
+            .map(|(c, _)| *c > 0)
             .unwrap_or(false)
     }
 
@@ -230,16 +229,16 @@ impl IndexedTarReader {
 
     /// Attach a remote range reader for on-demand chunk fetching.
     pub fn with_range_reader(self, reader: Arc<dyn LayerRangeReader>) -> Self {
-        *self.range_reader.write().unwrap() = Some(reader);
+        *self.range_reader.write_or_recover() = Some(reader);
         self
     }
 
     pub fn set_range_reader(&self, reader: Option<Arc<dyn LayerRangeReader>>) {
-        *self.range_reader.write().unwrap() = reader;
+        *self.range_reader.write_or_recover() = reader;
     }
 
     pub fn range_reader(&self) -> Option<Arc<dyn LayerRangeReader>> {
-        self.range_reader.read().unwrap().clone()
+        self.range_reader.read_or_recover().clone()
     }
 
     /// Attach a persistent encrypted layer cache to this reader.
@@ -272,7 +271,7 @@ impl IndexedTarReader {
         }
         let local_pin = if self.should_read_local_tar_directly(&entry.blob_layer_id) {
             let tf = self.get_tar(&entry.blob_layer_id)?;
-            let mut pinned = self.pinned_tars.lock().unwrap();
+            let mut pinned = self.pinned_tars.lock_or_recover();
             let entry_pin = pinned
                 .entry(entry.blob_layer_id.clone())
                 .or_insert_with(|| (0, tf));
@@ -318,7 +317,7 @@ impl IndexedTarReader {
     /// Take (and clear) the recorded read ranges. Empty if tracing is disabled.
     pub fn take_read_trace(&self) -> Vec<(PathBuf, u64, u64)> {
         match &self.trace {
-            Some(t) => std::mem::take(&mut *t.lock().unwrap()),
+            Some(t) => std::mem::take(&mut *t.lock_or_recover()),
             None => Vec::new(),
         }
     }
@@ -340,7 +339,7 @@ impl IndexedTarReader {
 
     /// Drop every cached decrypted chunk (cold-cache conditions).
     pub fn clear_cache(&self) {
-        if let Ok(mut guard) = self.chunk_cache.lock() {
+        { let mut guard = self.chunk_cache.lock_or_recover();
             if let Some(cache) = guard.as_mut() {
                 cache.clear();
             }
@@ -367,14 +366,14 @@ impl IndexedTarReader {
 
     /// Clear all cached open `.tar` file handles.
     pub fn clear_tar_pool(&self) {
-        if let Ok(mut pool) = self.tar_pool.lock() {
+        { let mut pool = self.tar_pool.lock_or_recover();
             pool.clear();
         }
     }
 
     /// Return the number of open `.tar` file handles currently cached in `tar_pool`.
     pub fn tar_pool_len(&self) -> usize {
-        self.tar_pool.lock().map(|p| p.len()).unwrap_or(0)
+        self.tar_pool.lock_or_recover().len()
     }
 
     /// Retrieve or lazily open a shared, direct-I/O configured `.tar` layer handle.
@@ -383,13 +382,13 @@ impl IndexedTarReader {
     /// concurrently via stateless `pread`, eliminating repeated kernel `open()` / `fcntl(F_NOCACHE)`
     /// / `close()` syscall cycles while bounding open file descriptors.
     fn get_tar(&self, layer_id: &str) -> Result<Arc<TracedFile>> {
-        if let Ok(pinned) = self.pinned_tars.lock() {
+        { let pinned = self.pinned_tars.lock_or_recover();
             if let Some((_, tf)) = pinned.get(layer_id) {
                 return Ok(tf.clone());
             }
         }
         {
-            let mut pool = self.tar_pool.lock().unwrap();
+            let mut pool = self.tar_pool.lock_or_recover();
             if let Some(f) = pool.get(layer_id) {
                 return Ok(f.clone());
             }
@@ -409,7 +408,7 @@ impl IndexedTarReader {
             path,
         });
 
-        let mut pool = self.tar_pool.lock().unwrap();
+        let mut pool = self.tar_pool.lock_or_recover();
         if let Some(existing) = pool.get(layer_id) {
             return Ok(existing.clone());
         }
@@ -440,8 +439,7 @@ impl IndexedTarReader {
         {
             let mut cache_opt = self
                 .chunk_cache
-                .lock()
-                .map_err(|_| anyhow!("chunk cache poisoned"))?;
+                .lock_checked()?;
             for (local_idx, chunk_idx) in (start_chunk..=end_chunk).enumerate() {
                 let cache_key = (entry.file_id, chunk_idx);
                 if let Some(c) = cache_opt.as_mut().and_then(|cache| cache.get(&cache_key).cloned()) {
@@ -555,7 +553,7 @@ impl IndexedTarReader {
                     *chunk_idx,
                     frame,
                 )?;
-                if let Ok(mut guard) = self.chunk_cache.lock() {
+                { let mut guard = self.chunk_cache.lock_or_recover();
                     if let Some(c) = guard.as_mut() {
                         c.put((entry.file_id, *chunk_idx), decrypted.clone());
                     }
@@ -587,7 +585,7 @@ impl IndexedTarReader {
                     for h in handles {
                         let thread_results = h.join().map_err(|_| anyhow!("Decryption worker panicked"))??;
                         for (local_idx, chunk_idx, decrypted) in thread_results {
-                            if let Ok(mut guard) = self.chunk_cache.lock() {
+                            { let mut guard = self.chunk_cache.lock_or_recover();
                                 if let Some(c) = guard.as_mut() {
                                     c.put((entry.file_id, chunk_idx), decrypted.clone());
                                 }

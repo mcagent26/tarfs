@@ -1910,6 +1910,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "thiserror 1.0.69",
+ "tracing",
  "uuid",
  "zeroize",
 ]
@@ -2013,6 +2014,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "libc",
+ "rand 0.8.8",
  "rcgen",
  "rusqlite",
  "rustls",
@@ -2028,7 +2030,6 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tower",
- "tower-http 0.5.2",
  "tracing",
  "tracing-subscriber",
  "uuid",

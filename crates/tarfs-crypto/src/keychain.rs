@@ -11,6 +11,7 @@
 //!   - `CustomCommand { load_cmd }` (`--key-command` for Bitwarden CLI `bw`, `pass`, `age`/`gpg`, YubiKey;
 //!     supports `load_key` only and returns `KeychainError::UnsupportedOperation` for `store_key`/`delete_key`)
 
+use crate::sync::MutexExt;
 use anyhow::{ anyhow, Context, Result };
 use serde::{ Deserialize, Serialize };
 use std::collections::HashMap;
@@ -217,31 +218,31 @@ impl MemoryKeychain {
 
     /// Simulate keychain lock / biometric cancel / permission denied on subsequent operations.
     pub fn set_access_denied(&self, denied: bool) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock_or_recover();
         state.access_denied = denied;
     }
 
     /// Simulate external keychain helper / IPC command failure on subsequent operations.
     pub fn set_command_failure(&self, reason: Option<String>) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock_or_recover();
         state.command_failure = reason;
     }
 
     /// Simulate failure specifically on `store_key` operations while allowing `load_key` and `delete_key` to succeed.
     pub fn set_store_failure(&self, reason: Option<String>) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock_or_recover();
         state.store_failure = reason;
     }
 
     /// Simulate failure specifically on `delete_key` operations while allowing `store_key` and `load_key` to succeed.
     pub fn set_delete_failure(&self, reason: Option<String>) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock_or_recover();
         state.delete_failure = reason;
     }
 
     /// Inject a raw (potentially malformed) secret string for `(vault_id, slot_id)`.
     pub fn inject_raw_entry(&self, vault_id: &str, slot_id: &str, raw_value: &str) {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock_or_recover();
         state
             .entries
             .insert(format!("{vault_id}:{slot_id}"), raw_value.to_string());
@@ -271,7 +272,7 @@ impl KeychainProvider for MemoryKeychain {
     }
 
     fn store_secret(&self, service: &str, account: &str, secret: &[u8]) -> Result<()> {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock_or_recover();
         if state.access_denied {
             return Err(KeychainError::AccessDenied {
                 backend: "memory".to_string(),
@@ -293,7 +294,7 @@ impl KeychainProvider for MemoryKeychain {
     }
 
     fn load_secret(&self, service: &str, account: &str) -> Result<Vec<u8>> {
-        let state = self.inner.lock().unwrap();
+        let state = self.inner.lock_or_recover();
         if state.access_denied {
             return Err(KeychainError::AccessDenied {
                 backend: "memory".to_string(),
@@ -325,7 +326,7 @@ impl KeychainProvider for MemoryKeychain {
     }
 
     fn delete_secret(&self, service: &str, account: &str) -> Result<()> {
-        let mut state = self.inner.lock().unwrap();
+        let mut state = self.inner.lock_or_recover();
         if state.access_denied {
             return Err(KeychainError::AccessDenied {
                 backend: "memory".to_string(),

@@ -4,6 +4,7 @@
 //! TarFS requires provider acknowledgement of durable object persistence before
 //! advancing remote heads or registering remote durability for local cache eviction.
 
+use tarfs_crypto::sync::MutexExt;
 use anyhow::{ anyhow, Context, Result };
 use std::collections::{ HashMap, HashSet };
 use std::io::{ Read, Seek, SeekFrom, Write };
@@ -1302,14 +1303,14 @@ impl Write for MockStagedWriter {
 
 impl StagedLayerWriter for MockStagedWriter {
     fn commit(self: Box<Self>, idx_bytes: &[u8]) -> Result<()> {
-        if *self.inner.fail_uploads.lock().unwrap() {
+        if *self.inner.fail_uploads.lock_or_recover() {
             return Err(anyhow!(
                 "Mock provider '{}' simulated upload failure for layer {}",
                 self.inner.name,
                 self.layer_id
             ));
         }
-        if *self.inner.fail_at_second_commit.lock().unwrap() {
+        if *self.inner.fail_at_second_commit.lock_or_recover() {
             return Err(anyhow!(
                 "Mock provider '{}' simulated failure at second commit for layer {}",
                 self.inner.name,
@@ -1320,24 +1321,21 @@ impl StagedLayerWriter for MockStagedWriter {
         let to_retain = tar_bytes[..tar_bytes.len().min(MAX_MOCK_PAYLOAD_RETAIN_BYTES)].to_vec();
         self.inner
             .tar_payloads
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .insert(self.layer_id.clone(), to_retain);
         self.inner
             .idx_payloads
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .insert(self.layer_id.clone(), idx_bytes.to_vec());
         self.inner
             .durably_stored
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .insert(self.layer_id);
         Ok(())
     }
 
     fn abort(self: Box<Self>) -> Result<()> {
-        if *self.inner.fail_cleanup.lock().unwrap() {
+        if *self.inner.fail_cleanup.lock_or_recover() {
             return Err(anyhow!(
                 "Mock provider '{}' simulated cleanup failure during abort of layer {}",
                 self.inner.name,
@@ -1386,13 +1384,13 @@ impl MockRemoteStorageProvider {
 
     /// Enable or disable head trimming (for authoritative provider coordination testing).
     pub fn with_head_trimming(self, enabled: bool) -> Self {
-        *self.inner.head_trimming_enabled.lock().unwrap() = enabled;
+        *self.inner.head_trimming_enabled.lock_or_recover() = enabled;
         self
     }
 
     /// Set head trimming at runtime.
     pub fn set_head_trimming(&self, enabled: bool) {
-        *self.inner.head_trimming_enabled.lock().unwrap() = enabled;
+        *self.inner.head_trimming_enabled.lock_or_recover() = enabled;
     }
 
     /// Configure the transfer buffer size (clamped between 64 KiB and 16 MiB).
@@ -1410,62 +1408,61 @@ impl MockRemoteStorageProvider {
 
     /// Set whether simulated provider is offline/unreachable.
     pub fn set_offline(&self, offline: bool) {
-        *self.inner.offline.lock().unwrap() = offline;
+        *self.inner.offline.lock_or_recover() = offline;
     }
 
     /// Test-only method to remove a head from mock storage without invoking trimming.
     pub fn remove_head_for_test(&self, view_name: &str, head_id: &str) -> bool {
         self.inner
             .heads_by_id
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .remove(&(view_name.to_string(), head_id.to_string()))
             .is_some()
     }
 
     /// Set whether simulated upload/publish requests should fail (e.g. network partition).
     pub fn set_fail_uploads(&self, fail: bool) {
-        *self.inner.fail_uploads.lock().unwrap() = fail;
+        *self.inner.fail_uploads.lock_or_recover() = fail;
     }
 
     /// Set whether simulated commits should fail at the second commit (index commit).
     pub fn set_fail_at_second_commit(&self, fail: bool) {
-        *self.inner.fail_at_second_commit.lock().unwrap() = fail;
+        *self.inner.fail_at_second_commit.lock_or_recover() = fail;
     }
 
     /// Set whether simulated view head publish should fail.
     pub fn set_fail_head_publish(&self, fail: bool) {
-        *self.inner.fail_head_publish.lock().unwrap() = fail;
+        *self.inner.fail_head_publish.lock_or_recover() = fail;
     }
 
     /// Set whether the remote commits a head but the acknowledgement is lost (unknown outcome).
     pub fn set_fail_after_head_publish(&self, fail: bool) {
-        *self.inner.fail_after_head_publish.lock().unwrap() = fail;
+        *self.inner.fail_after_head_publish.lock_or_recover() = fail;
     }
 
     /// Set whether simulated abort/cleanup should fail.
     pub fn set_fail_cleanup(&self, fail: bool) {
-        *self.inner.fail_cleanup.lock().unwrap() = fail;
+        *self.inner.fail_cleanup.lock_or_recover() = fail;
     }
 
     /// Check if a layer payload was uploaded to this mock provider.
     pub fn has_layer(&self, layer_id: &str) -> bool {
-        self.inner.durably_stored.lock().unwrap().contains(layer_id)
+        self.inner.durably_stored.lock_or_recover().contains(layer_id)
     }
 
     /// Direct inspection of stored bytes for an uploaded layer.
     pub fn get_layer_tar(&self, layer_id: &str) -> Option<Vec<u8>> {
-        self.inner.tar_payloads.lock().unwrap().get(layer_id).cloned()
+        self.inner.tar_payloads.lock_or_recover().get(layer_id).cloned()
     }
 }
 
 impl tarfs_tar::LayerRangeReader for MockRemoteStorageProvider {
     fn read_layer_range(&self, layer_id: &str, offset: u64, len: usize) -> Result<Vec<u8>> {
         validate_id("layer id", layer_id)?;
-        if *self.inner.fail_uploads.lock().unwrap() {
+        if *self.inner.fail_uploads.lock_or_recover() {
             return Err(anyhow!("Mock provider simulated read failure"));
         }
-        let tars = self.inner.tar_payloads.lock().unwrap();
+        let tars = self.inner.tar_payloads.lock_or_recover();
         let payload = tars
             .get(layer_id)
             .ok_or_else(|| anyhow!("Layer {} not found on mock provider", layer_id))?;
@@ -1493,7 +1490,7 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
 
     fn stage_layer_writer(&self, layer_id: &str) -> Result<Box<dyn StagedLayerWriter>> {
         validate_id("layer id", layer_id)?;
-        if *self.inner.fail_uploads.lock().unwrap() {
+        if *self.inner.fail_uploads.lock_or_recover() {
             return Err(anyhow!(
                 "Mock remote provider '{}' simulated staging failure for layer {}",
                 self.inner.name,
@@ -1529,7 +1526,7 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
         if let Some(p) = progress {
             p.check_cancelled()?;
         }
-        if *self.inner.fail_uploads.lock().unwrap() {
+        if *self.inner.fail_uploads.lock_or_recover() {
             return Err(anyhow!(
                 "Mock remote provider '{}' simulated upload failure for layer {}",
                 self.inner.name,
@@ -1573,7 +1570,7 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
             p.check_cancelled()?;
         }
 
-        if *self.inner.fail_at_second_commit.lock().unwrap() {
+        if *self.inner.fail_at_second_commit.lock_or_recover() {
             return Err(anyhow!(
                 "Mock remote provider '{}' simulated failure at second commit for layer {}",
                 self.inner.name,
@@ -1583,25 +1580,22 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
 
         self.inner
             .tar_payloads
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .insert(layer_id.to_string(), retained_bytes);
         self.inner
             .idx_payloads
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .insert(layer_id.to_string(), idx_bytes.to_vec());
         self.inner
             .durably_stored
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .insert(layer_id.to_string());
         Ok(())
     }
 
     fn verify_remote_durability(&self, layer_id: &str) -> Result<bool> {
         validate_id("layer id", layer_id)?;
-        Ok(self.inner.durably_stored.lock().unwrap().contains(layer_id))
+        Ok(self.inner.durably_stored.lock_or_recover().contains(layer_id))
     }
 
     fn get_view_head(&self, view_name: &str) -> Result<Option<Vec<u8>>> {
@@ -1615,10 +1609,10 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
 
     fn list_remote_views(&self) -> Result<Vec<String>> {
         let mut views: HashSet<String> = HashSet::new();
-        for (v, _) in self.inner.heads_by_id.lock().unwrap().keys() {
+        for (v, _) in self.inner.heads_by_id.lock_or_recover().keys() {
             views.insert(v.clone());
         }
-        for (v, _) in self.inner.mounts.lock().unwrap().keys() {
+        for (v, _) in self.inner.mounts.lock_or_recover().keys() {
             views.insert(v.clone());
         }
         let mut sorted: Vec<String> = views.into_iter().collect();
@@ -1640,7 +1634,7 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
         if let Some(p) = progress {
             p.check_cancelled()?;
         }
-        let bytes_opt = self.inner.tar_payloads.lock().unwrap().get(layer_id).cloned();
+        let bytes_opt = self.inner.tar_payloads.lock_or_recover().get(layer_id).cloned();
         if let Some(bytes) = bytes_opt {
             let total = bytes.len() as u64;
             let chunk_size = self.buffer_size();
@@ -1669,30 +1663,29 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
 
     fn get_layer_idx(&self, layer_id: &str) -> Result<Option<Vec<u8>>> {
         validate_id("layer id", layer_id)?;
-        Ok(self.inner.idx_payloads.lock().unwrap().get(layer_id).cloned())
+        Ok(self.inner.idx_payloads.lock_or_recover().get(layer_id).cloned())
     }
 
     fn register_mount(&self, view_name: &str, record: &MountRecord) -> Result<()> {
         validate_id("view name", view_name)?;
         record.validate()?;
-        let _mount_guard = self.inner.mount_lock.lock().unwrap();
-        if *self.inner.fail_uploads.lock().unwrap() {
+        let _mount_guard = self.inner.mount_lock.lock_or_recover();
+        if *self.inner.fail_uploads.lock_or_recover() {
             return Err(anyhow!("Mock provider simulated failure during mount registration"));
         }
         self.inner
             .mounts
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .insert((view_name.to_string(), record.mount_id.clone()), record.clone());
         Ok(())
     }
 
     fn list_remote_layers(&self) -> Result<Option<Vec<String>>> {
         let mut ids = std::collections::BTreeSet::new();
-        for k in self.inner.tar_payloads.lock().unwrap().keys() {
+        for k in self.inner.tar_payloads.lock_or_recover().keys() {
             ids.insert(k.clone());
         }
-        for k in self.inner.idx_payloads.lock().unwrap().keys() {
+        for k in self.inner.idx_payloads.lock_or_recover().keys() {
             ids.insert(k.clone());
         }
         Ok(Some(ids.into_iter().collect()))
@@ -1702,7 +1695,7 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
         validate_id("view name", view_name)?;
         let mut deleted = false;
         {
-            let mut heads = self.inner.heads_by_id.lock().unwrap();
+            let mut heads = self.inner.heads_by_id.lock_or_recover();
             let before = heads.len();
             heads.retain(|(v, _), _| v != view_name);
             if heads.len() < before {
@@ -1710,7 +1703,7 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
             }
         }
         {
-            let mut mounts = self.inner.mounts.lock().unwrap();
+            let mut mounts = self.inner.mounts.lock_or_recover();
             let before = mounts.len();
             mounts.retain(|(v, _), _| v != view_name);
             if mounts.len() < before {
@@ -1723,15 +1716,14 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
     fn remove_mount(&self, view_name: &str, mount_id: &str) -> Result<bool> {
         validate_id("view name", view_name)?;
         validate_id("mount id", mount_id)?;
-        let _mount_guard = self.inner.mount_lock.lock().unwrap();
-        if *self.inner.fail_cleanup.lock().unwrap() {
+        let _mount_guard = self.inner.mount_lock.lock_or_recover();
+        if *self.inner.fail_cleanup.lock_or_recover() {
             return Err(anyhow!("Mock provider simulated failure during mount removal"));
         }
         let removed = self
             .inner
             .mounts
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .remove(&(view_name.to_string(), mount_id.to_string()))
             .is_some();
         Ok(removed)
@@ -1739,15 +1731,15 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
 
     fn delete_layer(&self, layer_id: &str) -> Result<bool> {
         validate_id("layer id", layer_id)?;
-        let d1 = self.inner.durably_stored.lock().unwrap().remove(layer_id);
-        let d2 = self.inner.tar_payloads.lock().unwrap().remove(layer_id).is_some();
-        let d3 = self.inner.idx_payloads.lock().unwrap().remove(layer_id).is_some();
+        let d1 = self.inner.durably_stored.lock_or_recover().remove(layer_id);
+        let d2 = self.inner.tar_payloads.lock_or_recover().remove(layer_id).is_some();
+        let d3 = self.inner.idx_payloads.lock_or_recover().remove(layer_id).is_some();
         Ok(d1 || d2 || d3)
     }
 
     fn list_mounts(&self, view_name: &str, include_expired: bool) -> Result<Vec<MountRecord>> {
         validate_id("view name", view_name)?;
-        let mounts = self.inner.mounts.lock().unwrap();
+        let mounts = self.inner.mounts.lock_or_recover();
         let mut list = Vec::new();
         for ((v, _), record) in mounts.iter() {
             if v == view_name {
@@ -1774,10 +1766,10 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
         if head_id == retained_tip_id {
             return Err(anyhow!("Cannot trim head '{head_id}': head is its own retained tip"));
         }
-        if !*self.inner.head_trimming_enabled.lock().unwrap() {
+        if !*self.inner.head_trimming_enabled.lock_or_recover() {
             return Ok(false);
         }
-        let heads = self.inner.heads_by_id.lock().unwrap();
+        let heads = self.inner.heads_by_id.lock_or_recover();
         if !heads.contains_key(&(view_name.to_string(), retained_tip_id.to_string())) {
             return Err(anyhow!("Retained tip '{retained_tip_id}' does not exist on provider"));
         }
@@ -1797,7 +1789,7 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
             }
         }
 
-        let mut heads = self.inner.heads_by_id.lock().unwrap();
+        let mut heads = self.inner.heads_by_id.lock_or_recover();
         let removed = heads.remove(&(view_name.to_string(), head_id.to_string())).is_some();
         Ok(removed)
     }
@@ -1806,15 +1798,14 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
         validate_id("view name", view_name)?;
         validate_id("head id", head_id)?;
         validate_metadata_size(&format!("View head {head_id}"), head_bytes.len() as u64)?;
-        if *self.inner.fail_uploads.lock().unwrap() || *self.inner.fail_head_publish.lock().unwrap() {
+        if *self.inner.fail_uploads.lock_or_recover() || *self.inner.fail_head_publish.lock_or_recover() {
             return Err(anyhow!("Mock provider simulated head publication failure"));
         }
         self.inner
             .heads_by_id
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .insert((view_name.to_string(), head_id.to_string()), head_bytes.to_vec());
-        if *self.inner.fail_after_head_publish.lock().unwrap() {
+        if *self.inner.fail_after_head_publish.lock_or_recover() {
             return Err(anyhow!(
                 "Mock remote provider '{}' lost the acknowledgement for view {}",
                 self.inner.name,
@@ -1826,13 +1817,13 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
 
     fn list_view_heads(&self, view_name: &str) -> Result<Vec<String>> {
         validate_id("view name", view_name)?;
-        if *self.inner.offline.lock().unwrap() {
+        if *self.inner.offline.lock_or_recover() {
             return Err(anyhow::Error::from(RemoteStorageError::Unavailable(format!(
                 "Mock remote provider '{}' is offline",
                 self.inner.name
             ))));
         }
-        let heads = self.inner.heads_by_id.lock().unwrap();
+        let heads = self.inner.heads_by_id.lock_or_recover();
         let mut list = Vec::new();
         for ((v, h), _) in heads.iter() {
             if v == view_name {
@@ -1846,13 +1837,13 @@ impl RemoteStorageProvider for MockRemoteStorageProvider {
     fn get_view_head_by_id(&self, view_name: &str, head_id: &str) -> Result<Option<Vec<u8>>> {
         validate_id("view name", view_name)?;
         validate_id("head id", head_id)?;
-        if *self.inner.offline.lock().unwrap() {
+        if *self.inner.offline.lock_or_recover() {
             return Err(anyhow::Error::from(RemoteStorageError::Unavailable(format!(
                 "Mock remote provider '{}' is offline",
                 self.inner.name
             ))));
         }
-        let heads = self.inner.heads_by_id.lock().unwrap();
+        let heads = self.inner.heads_by_id.lock_or_recover();
         Ok(heads.get(&(view_name.to_string(), head_id.to_string())).cloned())
     }
 }

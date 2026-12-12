@@ -21,6 +21,7 @@
 //!    - `Both` strategy
 //!    - Direct filesystem deletion (`rm .tarfs/merge/incoming/<path>`)
 //! 8. Taking the final merge snapshot and verifying the unified directory tree across re-opened vault instances.
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use tarfs_crypto::keychain::MemoryKeychain;

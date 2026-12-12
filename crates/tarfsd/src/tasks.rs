@@ -1,6 +1,7 @@
 //! In-memory async task manager, per-view mutation gating, progress tracking,
 //! and cooperative cancellation tokens for `tarfsd`.
 
+use tarfs_crypto::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -165,7 +166,7 @@ impl TaskManager {
         gate_key: Option<(String, String)>,
         initial_stage: impl Into<String>,
     ) -> Result<TaskHandle, String> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_or_recover();
         if let Some(ref gk) = gate_key {
             if let Some(active_id) = inner.gates.get(gk) {
                 return Err(active_id.clone());
@@ -213,7 +214,7 @@ impl TaskManager {
     }
 
     pub fn update_progress(&self, task_id: &str, pct: u8, stage: impl Into<String>) {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_or_recover();
         if let Some(entry) = inner.active.get_mut(task_id) {
             entry.status.status = TaskExecStatus::Running;
             entry.status.progress_pct = entry.status.progress_pct.max(pct.min(100));
@@ -223,7 +224,7 @@ impl TaskManager {
     }
 
     pub fn list_tasks(&self) -> Vec<TaskStatus> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_or_recover();
         inner.prune_expired();
         let mut out: Vec<TaskStatus> = inner
             .active
@@ -236,7 +237,7 @@ impl TaskManager {
     }
 
     pub fn get_task(&self, task_id: &str) -> Option<TaskStatus> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_or_recover();
         inner.prune_expired();
         if let Some(entry) = inner.active.get(task_id) {
             return Some(entry.status.clone());
@@ -251,7 +252,7 @@ impl TaskManager {
 
     /// Request cooperative cancellation for `task_id`. Returns `None` if unknown/evicted.
     pub fn cancel_task(&self, task_id: &str) -> Option<TaskStatus> {
-        let mut inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock_or_recover();
         inner.prune_expired();
         if let Some(entry) = inner.active.get_mut(task_id) {
             entry.cancel.store(true, Ordering::SeqCst);
@@ -312,7 +313,7 @@ impl TaskHandle {
 
     pub fn succeed(mut self, result: serde_json::Value) -> TaskStatus {
         self.finished = true;
-        let mut inner = self.manager.inner.lock().unwrap();
+        let mut inner = self.manager.inner.lock_or_recover();
         inner
             .finish_task(
                 &self.task_id,
@@ -334,7 +335,7 @@ impl TaskHandle {
             .get_task(&self.task_id)
             .map(|s| s.progress_pct)
             .unwrap_or(0);
-        let mut inner = self.manager.inner.lock().unwrap();
+        let mut inner = self.manager.inner.lock_or_recover();
         inner
             .finish_task(
                 &self.task_id,
@@ -356,7 +357,7 @@ impl TaskHandle {
             .get_task(&self.task_id)
             .map(|s| s.progress_pct)
             .unwrap_or(0);
-        let mut inner = self.manager.inner.lock().unwrap();
+        let mut inner = self.manager.inner.lock_or_recover();
         inner
             .finish_task(
                 &self.task_id,
@@ -384,7 +385,7 @@ impl TaskHandle {
 impl Drop for TaskHandle {
     fn drop(&mut self) {
         if !self.finished {
-            let mut inner = self.manager.inner.lock().unwrap();
+            let mut inner = self.manager.inner.lock_or_recover();
             let _ = inner.finish_task(
                 &self.task_id,
                 self.gate_key.as_ref(),

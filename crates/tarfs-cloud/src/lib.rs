@@ -1,4 +1,5 @@
 //! `tarfs-cloud`: Native cloud drive storage providers and desktop cloud-sync durability verification for TarFS.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 pub mod async_bridge;
 pub mod auth;

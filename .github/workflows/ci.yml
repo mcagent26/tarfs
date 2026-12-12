@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      # Warn-only for now: the tree has ~100 pre-existing clippy warnings.
+      # Switch to `-- -D warnings` once the backlog is cleared.
+      - name: Clippy
+        run: cargo clippy --workspace --exclude tarfs-bench --all-targets
+      # tarfs-bench is excluded per AGENTS.md (no benchmarks unless requested).
+      - name: Test
+        run: cargo test --workspace --exclude tarfs-bench
+
+  swift:
+    name: Swift (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        working-directory: macos-fskit-ext
+        run: swift build
+      - name: Extension tests
+        working-directory: macos-fskit-ext
+        run: swift run TarFSMacExtensionTests
+      - name: App tests
+        working-directory: macos-fskit-ext
+        run: swift run TarFSAppTests

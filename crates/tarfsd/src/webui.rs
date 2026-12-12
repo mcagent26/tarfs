@@ -212,6 +212,24 @@ pub const DASHBOARD_HTML: &str = r#"<!DOCTYPE html>
   </div>
 
   <script>
+    // API auth: the daemon prints no token; open this page as /#token=<contents of daemon.token>.
+    // The token moves from the URL fragment into sessionStorage and is attached to every fetch.
+    (function () {
+      const frag = new URLSearchParams(location.hash.slice(1)).get('token');
+      if (frag) {
+        sessionStorage.setItem('tarfsToken', frag);
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+      const tok = sessionStorage.getItem('tarfsToken');
+      const origFetch = window.fetch.bind(window);
+      window.fetch = (url, opts) => {
+        opts = Object.assign({}, opts);
+        const h = new Headers(opts.headers || {});
+        if (tok) h.set('Authorization', 'Bearer ' + tok);
+        opts.headers = h;
+        return origFetch(url, opts);
+      };
+    })();
     function escapeHtml(str) {
       if (!str) return '';
       return String(str)

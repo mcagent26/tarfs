@@ -1,8 +1,10 @@
 //! `tarfsd`: TarFS REST API Daemon & Embedded Web Dashboard binary entrypoint.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 #[cfg(test)]
 mod tests;
 
+use tarfs_crypto::sync::MutexExt;
 use anyhow::Result;
 use clap::Parser;
 use std::net::SocketAddr;
@@ -159,11 +161,21 @@ async fn main() -> Result<()> {
         .clone()
         .unwrap_or_else(|| _singleton.lock_path.parent().unwrap().to_path_buf());
 
-    let state = Arc::new(DaemonState::new_with_forwarding(
-        runtime_dir.clone(),
-        args.allow_insecure_http,
-        args.trust_forwarded_headers,
-    ));
+    // Per-session bearer token (`<runtime_dir>/daemon.token`, 0o600) plus Host/Origin allowlist.
+    let bind_addr: SocketAddr = args.bind.parse()?;
+    let api_auth = tarfsd::ApiAuth::generate_and_persist(&runtime_dir, bind_addr)?;
+    tracing::info!(
+        "API bearer token written to {:?} (required for TCP/HTTPS requests)",
+        tarfsd::ApiAuth::token_path(&runtime_dir)
+    );
+    let state = Arc::new(
+        DaemonState::new_with_forwarding(
+            runtime_dir.clone(),
+            args.allow_insecure_http,
+            args.trust_forwarded_headers,
+        )
+        .with_api_auth(api_auth),
+    );
 
     // 2. Auto-unlock initial vault if provided
     if let (Some(vault_dir), Some(cache_dir)) = (args.vault_dir, args.cache_dir) {
@@ -248,16 +260,17 @@ async fn main() -> Result<()> {
         }
     }
 
-    // Clean up Unix domain socket
+    // Clean up Unix domain socket and per-session token
     let _ = unix_server.shutdown().await;
+    tarfsd::auth::remove_token_file(&runtime_dir);
 
     // Graceful unmount on shutdown
     let mounts_to_unmount: Vec<(String, Arc<std::sync::Mutex<tarfs_mount::LocalMountHandle>>)> = {
-        let mut m = state.mounts.lock().unwrap();
+        let mut m = state.mounts.lock_or_recover();
         m.drain().collect()
     };
     for (vname, handle_arc) in mounts_to_unmount {
-        let mut h = handle_arc.lock().unwrap();
+        let mut h = handle_arc.lock_or_recover();
         if let Err(e) = h.release_mount() {
             tracing::warn!("Failed to unmount view '{vname}' on shutdown: {e:#}");
         }

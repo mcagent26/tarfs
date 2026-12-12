@@ -1,6 +1,7 @@
 //! `tarfs-vfs`: Multi-View UnionFS, Full-File Copy-on-Write (CoW), Zero-Copy Renames,
 //! 3-Way DAG Merge Engine with `.tarfs/merge/` Virtual Conflict Namespace, Backup Engine,
 //! and In-Band Extended Attributes (`xattr`) / `.tarfs/ctl` actions for macOS extensions.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 pub mod manager;
 pub mod merge;

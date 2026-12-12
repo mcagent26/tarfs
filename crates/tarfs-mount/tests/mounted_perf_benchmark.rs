@@ -2,6 +2,7 @@
 //!
 //! NOTE: Per project decision, this initial benchmark harness is marked for redesign
 //! and deferred to current (End-to-End Performance Benchmarking, Optimization & Stress Testing).
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use std::sync::Arc;

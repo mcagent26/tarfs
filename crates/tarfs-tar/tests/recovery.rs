@@ -1,4 +1,5 @@
 //! Index sidecar recovery, corruption rejection, and view head persistence.
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 

@@ -1,5 +1,6 @@
 //! Local Directory Mount / Materialized Projection Adapter (`LocalMountHandle`).
 
+use tarfs_crypto::sync::MutexExt;
 use anyhow::{ anyhow, Context, Result };
 use serde::{ Deserialize, Serialize };
 use std::collections::{ HashMap, HashSet };
@@ -558,7 +559,7 @@ impl LocalMountHandle {
         }
         self.mount_record = None;
         self.session_lock = None;
-        self.open_handles.lock().unwrap().clear();
+        self.open_handles.lock_or_recover().clear();
 
         // Clear projected plaintext files from the mount directory after syncing & releasing the lease
         // so decrypted vault contents do not remain on disk after unmount.
@@ -593,7 +594,7 @@ impl LocalMountHandle {
             entry,
             lease,
         };
-        self.open_handles.lock().unwrap().insert(hid, handle_entry);
+        self.open_handles.lock_or_recover().insert(hid, handle_entry);
         Ok(hid)
     }
 
@@ -604,7 +605,7 @@ impl LocalMountHandle {
         offset: u64,
         size: usize,
     ) -> Result<Vec<u8>> {
-        let guard = self.open_handles.lock().unwrap();
+        let guard = self.open_handles.lock_or_recover();
         let handle = guard
             .get(&handle_id)
             .ok_or_else(|| anyhow!("EBADF: invalid file handle {handle_id}"))?;
@@ -619,7 +620,7 @@ impl LocalMountHandle {
 
     /// Close an open file handle, releasing the bound entry and eviction lease on its backing layer.
     pub fn close_file_handle(&self, handle_id: u64) -> Result<()> {
-        let mut guard = self.open_handles.lock().unwrap();
+        let mut guard = self.open_handles.lock_or_recover();
         if guard.remove(&handle_id).is_some() {
             Ok(())
         } else {
@@ -630,8 +631,7 @@ impl LocalMountHandle {
     /// Check if any active mounted handle currently holds an eviction lease on `layer_id`.
     pub fn has_open_lease_for_layer(&self, layer_id: &str) -> bool {
         self.open_handles
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .values()
             .any(|h| h.lease.as_ref().map(|l| l.layer_id() == layer_id).unwrap_or(false))
     }

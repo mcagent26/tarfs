@@ -1,4 +1,5 @@
 //! Zero-re-encryption compaction invariants and layer retention planning.
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 

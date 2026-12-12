@@ -1,4 +1,5 @@
 //! `tarfs`: Command-Line Interface for TarFS binary entrypoint.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 #[cfg(test)]
 mod tests;

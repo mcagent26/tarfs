@@ -1,4 +1,5 @@
 //! Integration test for `LocalMountHandle` open file handle leases pinning backing layer cache.
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use std::sync::Arc;

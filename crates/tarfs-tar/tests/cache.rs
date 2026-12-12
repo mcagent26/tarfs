@@ -1,5 +1,6 @@
 //! Integration test suite for current persistent encrypted layer cache,
 //! offline range reads, AEAD verification, open-handle eviction guards, and disk pressure.
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 

@@ -1,5 +1,6 @@
 //! Integration tests for active mount registrations, lease expiration,
 //! self-cleanup, and active-mount-guarded head trimming.
+#![allow(clippy::disallowed_methods)]
 
 use std::os::unix::fs::PermissionsExt;
 use tarfs_vfs::{

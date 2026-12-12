@@ -3,6 +3,7 @@
 //! Verifies the operation contract against `LocalMountHandle`: file I/O, metadata,
 //! directory creation, readdir, rename, unlink, xattrs, errors, concurrent access,
 //! and clean unmount/remount.
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use std::sync::Arc;

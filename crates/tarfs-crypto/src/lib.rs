@@ -1,8 +1,10 @@
 //! `tarfs-crypto`: Authenticated encryption, key hierarchy, multi-slot `tarfs.vault` header,
 //! 64 KiB random-access chunked AEAD streams, and keychain integration.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 pub mod chunk;
 pub mod keychain;
+pub mod sync;
 pub mod vault;
 
 #[cfg(test)]

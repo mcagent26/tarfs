@@ -1,5 +1,7 @@
 //! `tarfsd` library components: REST routing, daemon state, singleton lock, Unix domain socket listener, and embedded Web UI.
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
+pub mod auth;
 pub mod routes;
 pub mod singleton;
 pub mod state;
@@ -9,6 +11,7 @@ pub mod tls;
 pub mod unix_socket;
 pub mod webui;
 
+pub use auth::ApiAuth;
 pub use routes::build_router;
 pub use singleton::DaemonSingletonLock;
 pub use state::DaemonState;

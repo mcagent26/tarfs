@@ -178,6 +178,11 @@ Run all standard unit, integration, and doc tests across the Rust workspace (exc
 cargo test --workspace --exclude tarfs-bench
 ```
 
+### 4.1.1 Running as root and Continuous Integration
+
+- Five tests inject failures with `chmod` (for example mode `0o000` or `0o555`). Root bypasses these checks, so they return early with a "skipping" message when `geteuid() == 0` (`posix_cow.rs`, `snapshot_backup.rs`, `async_progress_cancellation.rs`, and two in `tarfsd/src/tests.rs`). Run the suite as a regular user to exercise them.
+- `.github/workflows/ci.yml` runs on every push and pull request: `cargo clippy` and `cargo test --workspace --exclude tarfs-bench` on Ubuntu and macOS, plus a macOS Swift job (`swift build`, `swift run TarFSMacExtensionTests`, `swift run TarFSAppTests`). Clippy is warn-only until the existing warning backlog is cleared; then add `-- -D warnings`.
+
 ### 4.2 Platform-Gated & Ignored Integration Tests
 
 Tests that require live OS Keychain sessions, network binding, or long-running performance benchmarks are marked `#[ignore]` so standard hermetic CI passes without host dependencies.

@@ -30,3 +30,6 @@ tarfs-cloud.workspace = true
 tempfile.workspace = true
 axum.workspace = true
 tarfsd = { path = "../tarfsd" }
+
+[lints]
+workspace = true

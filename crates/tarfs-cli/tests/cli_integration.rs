@@ -2,6 +2,7 @@
 //!
 //! Exercises CLI command workflows, detached mounts against a background daemon,
 //! and automated conflict strategies.
+#![allow(clippy::disallowed_methods)]
 
 use anyhow::Result;
 use std::fs;

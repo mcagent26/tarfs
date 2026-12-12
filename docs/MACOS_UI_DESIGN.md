@@ -2,7 +2,7 @@
 
 **Target Component:** `TarFS.app` (`macos-fskit-ext/Sources/TarFSApp/` & `macos-fskit-ext/Sources/TarFSAppCore/`)  
 **Backend Daemon:** `tarfsd` (Loopback HTTPS `https://127.0.0.1:7860` / Unix Domain Socket IPC `<runtime_dir>/tarfsd.sock`)  
-**Related Documents:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (System Architecture) • [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md) (User Manual)
+**Related Documents:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) (System Architecture) • [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) (Implementation Roadmap & Change Tracking)
 
 ---
 

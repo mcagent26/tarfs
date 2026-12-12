@@ -9,6 +9,7 @@
 //! TARFS_S3_SECRET_KEY="..." \
 //! cargo test -p tarfs-cloud --test s3_live -- --ignored --nocapture
 //! ```
+#![allow(clippy::disallowed_methods)]
 
 use std::sync::Arc;
 use tarfs_cloud::*;

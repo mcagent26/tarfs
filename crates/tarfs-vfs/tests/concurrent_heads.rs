@@ -5,6 +5,7 @@
 //! Verify the storage protocol detects divergent updates and preserves both DAG tips
 //! for merge instead of silently overwriting a head; document whether cloud-provider
 //! conflict copies are required."
+#![allow(clippy::disallowed_methods)]
 
 use tarfs_vfs::*;
 

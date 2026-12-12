@@ -60,3 +60,11 @@ This document details low-level implementation invariants and pitfalls to avoid 
   - When a remote provider is configured, operations that mutate or inspect the view's layer chain—specifically taking/uploading new snapshots, loading the layer list, and compacting layers—must verify fail-closed that local and remote heads are in sync (single remote active tip matching the local head, or both empty) and reject the operation if out of sync or unreachable.
 - **Never Hold View Locks Across Remote I/O**:
   - Never hold `ViewInner` (`self.inner.lock()`) while calling `RemoteStorageProvider` methods (such as `list_view_heads`, `upload_layer_file`, or `verify_view_in_sync`). Extract required metadata under a brief lock, drop the guard, and then perform remote I/O so concurrent foreground VFS operations and non-blocking snapshots never deadlock.
+
+---
+
+## Poisoned Locks
+- **Never `lock().unwrap()`**: a panic inside a critical section poisons a `std::sync` lock, and unwrapping afterwards cascades that panic through the daemon or mount. A workspace `clippy::disallowed_methods` deny (`clippy.toml`) rejects raw `Mutex::lock`, `RwLock::read` and `RwLock::write`; only `tarfs_crypto::sync` and test code may call them.
+- **Plain state recovers**: for configuration, flags, maps and caches use `lock_or_recover()` / `read_or_recover()` / `write_or_recover()`. They log a `tracing::error!` (visible in the UI log view), clear the poison flag and keep serving.
+- **Invariant-bearing state fails closed**: for state guarding a multi-step invariant (view/merge/pending/stash `inner`) use `lock_checked()?`. It logs an error, returns `PoisonedLock`, and the lock stays poisoned so the owner reports errors (HTTP 500, `EIO`) instead of serving half-updated state. Accessors that cannot return an error fall back to recovery.
+- **No silent skips**: do not write `if let Ok(g) = m.lock()`, which silently ignores poison; pick one of the two policies above.

@@ -7,6 +7,7 @@
 //! present. Offline reads can serve cached ranges while reporting uncached ranges as unavailable.
 //! Active file handles coordinate with eviction to prevent discarding layers in use.
 
+use tarfs_crypto::sync::MutexExt;
 use anyhow::{ anyhow, Context, Result };
 use lru::LruCache;
 use serde::{ Deserialize, Serialize };
@@ -144,7 +145,7 @@ impl LayerHandleGuard {
 impl Drop for LayerHandleGuard {
     fn drop(&mut self) {
         if let Some(tracker) = &self.tracker {
-            let mut map = tracker.lock().unwrap();
+            let mut map = tracker.lock_or_recover();
             if let Some(state) = map.get_mut(&self.layer_id) {
                 state.handles = state.handles.saturating_sub(1);
                 if state.handles == 0 && !state.evicting {
@@ -182,7 +183,7 @@ struct EvictionGuard<'a> {
 
 impl<'a> Drop for EvictionGuard<'a> {
     fn drop(&mut self) {
-        let mut map = self.layer_states.lock().unwrap();
+        let mut map = self.layer_states.lock_or_recover();
         if self.success {
             map.remove(self.layer_id);
         } else if let Some(state) = map.get_mut(self.layer_id) {
@@ -227,11 +228,11 @@ impl LayerCache {
 
     /// Return the number of open cached layer file handles currently retained.
     pub fn cached_files_len(&self) -> usize {
-        self.cached_files.lock().unwrap().len()
+        self.cached_files.lock_or_recover().len()
     }
 
     fn get_layer_lock(&self, layer_id: &str) -> Arc<Mutex<()>> {
-        let mut locks = self.layer_locks.lock().unwrap();
+        let mut locks = self.layer_locks.lock_or_recover();
         locks
             .entry(layer_id.to_string())
             .or_insert_with(|| Arc::new(Mutex::new(())))
@@ -262,7 +263,7 @@ impl LayerCache {
     /// Only layers with confirmed remote durability are eligible for automatic eviction.
     pub fn mark_remotely_durable(&self, layer_id: &str) -> Result<()> {
         validate_id("layer id", layer_id)?;
-        let mut set = self.remotely_durable_layers.lock().unwrap();
+        let mut set = self.remotely_durable_layers.lock_or_recover();
         set.insert(layer_id.to_string());
         let durable_path = self.metadata_dir().join("durable_layers.json");
         let plain = serde_json::to_vec(&*set)?;
@@ -273,14 +274,13 @@ impl LayerCache {
     /// Check if a layer has provider-confirmed remote durability.
     pub fn is_remotely_durable(&self, layer_id: &str) -> bool {
         self.remotely_durable_layers
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .contains(layer_id)
     }
 
     /// List all layers with confirmed remote durability.
     pub fn list_remotely_durable_layers(&self) -> Vec<String> {
-        let set = self.remotely_durable_layers.lock().unwrap();
+        let set = self.remotely_durable_layers.lock_or_recover();
         let mut v: Vec<String> = set.iter().cloned().collect();
         v.sort();
         v
@@ -355,7 +355,7 @@ impl LayerCache {
     /// Acquire a handle lease guard for `layer_id`. While held, eviction of this layer is blocked.
     pub fn acquire_handle(&self, layer_id: &str) -> Result<LayerHandleGuard> {
         validate_id("layer id", layer_id)?;
-        let mut map = self.layer_states.lock().unwrap();
+        let mut map = self.layer_states.lock_or_recover();
         let state = map.entry(layer_id.to_string()).or_default();
         if state.evicting {
             return Err(anyhow!(
@@ -373,8 +373,7 @@ impl LayerCache {
     /// Check if active open handles exist for `layer_id`.
     pub fn has_open_handles(&self, layer_id: &str) -> bool {
         self.layer_states
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .get(layer_id)
             .map(|s| s.handles > 0)
             .unwrap_or(false)
@@ -383,8 +382,7 @@ impl LayerCache {
     /// Number of active open handles for `layer_id`.
     pub fn active_handle_count(&self, layer_id: &str) -> usize {
         self.layer_states
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .get(layer_id)
             .map(|s| s.handles)
             .unwrap_or(0)
@@ -419,7 +417,7 @@ impl LayerCache {
 
     fn get_manifest(&self, layer_id: &str) -> Result<LayerRangeManifest> {
         validate_id("layer id", layer_id)?;
-        let mut guard = self.range_cache.lock().unwrap();
+        let mut guard = self.range_cache.lock_or_recover();
         if let Some(m) = guard.get(layer_id) {
             return Ok(m.clone());
         }
@@ -441,7 +439,7 @@ impl LayerCache {
         let bytes = serde_json::to_vec_pretty(manifest)
             .context("Failed to serialize range manifest")?;
         atomic_write(&path, &bytes)?;
-        let mut guard = self.range_cache.lock().unwrap();
+        let mut guard = self.range_cache.lock_or_recover();
         guard.insert(layer_id.to_string(), manifest.clone());
         Ok(())
     }
@@ -473,7 +471,7 @@ impl LayerCache {
     pub fn mark_complete(&self, layer_id: &str) -> Result<()> {
         validate_id("layer id", layer_id)?;
         let layer_lock = self.get_layer_lock(layer_id);
-        let _guard = layer_lock.lock().unwrap();
+        let _guard = layer_lock.lock_or_recover();
 
         let mut manifest = self.get_manifest(layer_id)?;
         manifest.complete = true;
@@ -491,7 +489,7 @@ impl LayerCache {
             return Ok(None);
         }
         let file = {
-            let mut map = self.cached_files.lock().unwrap();
+            let mut map = self.cached_files.lock_or_recover();
             map.get(layer_id).cloned()
         };
         let file = match file {
@@ -506,7 +504,7 @@ impl LayerCache {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                     Err(e) => return Err(e).with_context(|| format!("Failed to open cached tar {:?}", path)),
                 };
-                let mut map = self.cached_files.lock().unwrap();
+                let mut map = self.cached_files.lock_or_recover();
                 if let Some(existing) = map.get(layer_id) {
                     existing.clone()
                 } else {
@@ -564,7 +562,7 @@ impl LayerCache {
 
         // 2. Lock target layer only.
         let layer_lock = self.get_layer_lock(layer_id);
-        let guard = layer_lock.lock().unwrap();
+        let guard = layer_lock.lock_or_recover();
 
         // 3. Re-check admission under lock.
         // If admission failed (e.g. concurrent write consumed space), NEVER call reclaim_space
@@ -583,7 +581,7 @@ impl LayerCache {
                 return Ok(false);
             }
 
-            let _guard = layer_lock.lock().unwrap();
+            let _guard = layer_lock.lock_or_recover();
             if !self.can_admit(needed) {
                 return Ok(false);
             }
@@ -637,10 +635,10 @@ impl LayerCache {
         }
 
         let layer_lock = self.get_layer_lock(layer_id);
-        let _write_guard = layer_lock.lock().unwrap();
+        let _write_guard = layer_lock.lock_or_recover();
 
         {
-            let mut map = self.layer_states.lock().unwrap();
+            let mut map = self.layer_states.lock_or_recover();
             let state = map.entry(layer_id.to_string()).or_default();
             if state.handles > 0 {
                 return Err(anyhow!(
@@ -662,10 +660,10 @@ impl LayerCache {
             fs::remove_file(&ranges_path)
                 .with_context(|| format!("Failed to remove cached ranges {:?}", ranges_path))?;
         }
-        self.range_cache.lock().unwrap().remove(layer_id);
+        self.range_cache.lock_or_recover().remove(layer_id);
 
         // 2. Remove cached tar archive
-        self.cached_files.lock().unwrap().pop(layer_id);
+        self.cached_files.lock_or_recover().pop(layer_id);
         let tar_path = self.layer_tar_path(layer_id);
         let mut freed_bytes: u64 = 0;
         if tar_path.exists() {

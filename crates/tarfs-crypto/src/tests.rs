@@ -1852,3 +1852,44 @@ fn test_native_onepassword_cli_roundtrip() {
     assert_eq!(loaded, secret);
     kc.delete_key(&vault_id, slot_id).unwrap();
 }
+
+#[test]
+fn test_lock_or_recover_survives_poisoned_mutex_and_clears_poison() {
+    use crate::sync::MutexExt;
+    let m = std::sync::Arc::new(std::sync::Mutex::new(7u32));
+    let m2 = m.clone();
+    let _ = std::thread::spawn(move || {
+        let _g = m2.lock().unwrap();
+        panic!("poison the mutex");
+    })
+    .join();
+    assert!(m.is_poisoned());
+    assert_eq!(*m.lock_or_recover(), 7);
+    assert!(!m.is_poisoned(), "recovery must clear the poison flag");
+}
+
+#[test]
+fn test_lock_checked_reports_poison_and_stays_unhealthy() {
+    use crate::sync::{MutexExt, RwLockExt};
+    let m = std::sync::Arc::new(std::sync::Mutex::new(1u32));
+    let m2 = m.clone();
+    let _ = std::thread::spawn(move || {
+        let _g = m2.lock().unwrap();
+        panic!("poison the mutex");
+    })
+    .join();
+    let err = m.lock_checked().unwrap_err();
+    assert!(err.to_string().contains("lock poisoned"));
+    assert!(m.lock_checked().is_err(), "checked locks stay poisoned");
+
+    let rw = std::sync::Arc::new(std::sync::RwLock::new(1u32));
+    let rw2 = rw.clone();
+    let _ = std::thread::spawn(move || {
+        let _g = rw2.write().unwrap();
+        panic!("poison the rwlock");
+    })
+    .join();
+    assert!(rw.read_checked().is_err());
+    assert_eq!(*rw.read_or_recover(), 1);
+    assert!(rw.write_checked().is_ok());
+}

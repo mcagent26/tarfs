@@ -11,6 +11,7 @@
 //! the record, asks the provider for the current tip, and either finishes the local commit
 //! (remote tip == recorded layer) or discards the record (the CAS never landed).
 
+use tarfs_crypto::sync::MutexExt;
 use anyhow::{ anyhow, Context, Result };
 use serde::{ Deserialize, Serialize };
 use std::path::PathBuf;
@@ -171,7 +172,7 @@ impl TarFsView {
     /// Reconcile an interrupted remote head publication for this view (used on open).
     /// Returns `true` if a pending local commit was completed.
     pub fn recover_pending_publication(&self) -> Result<bool> {
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock_checked()?;
         Ok(self.recover_pending_with_guard(&mut guard)?.is_some())
     }
 }

@@ -1,5 +1,6 @@
 //! Shared `DaemonState` and request/response DTOs for `tarfsd`.
 
+use tarfs_crypto::sync::MutexExt;
 use anyhow::{anyhow, Result};
 use axum::{http::StatusCode, response::Json};
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,9 @@ pub struct DaemonState {
     pub allow_insecure_http: bool,
     /// Whether X-Forwarded-Proto headers are trusted from reverse proxies ().
     pub trust_forwarded_headers: bool,
+    /// Bearer-token / Host / Origin enforcement for TCP and HTTPS requests. `None` disables it
+    /// (in-process tests only; `tarfsd` always sets it via [`DaemonState::with_api_auth`]).
+    pub api_auth: Option<Arc<crate::auth::ApiAuth>>,
 }
 
 impl Default for DaemonState {
@@ -79,6 +83,7 @@ impl Default for DaemonState {
             runtime_dir: std::env::temp_dir().join("tarfsd_run"),
             allow_insecure_http: true,
             trust_forwarded_headers: false,
+            api_auth: None,
         }
     }
 }
@@ -104,6 +109,7 @@ impl DaemonState {
             runtime_dir,
             allow_insecure_http,
             trust_forwarded_headers: false,
+            api_auth: None,
         }
     }
 
@@ -131,15 +137,22 @@ impl DaemonState {
             runtime_dir,
             allow_insecure_http,
             trust_forwarded_headers,
+            api_auth: None,
         }
+    }
+
+    /// Enable API authentication (bearer token, Host and Origin checks) for TCP/HTTPS requests.
+    pub fn with_api_auth(mut self, auth: crate::auth::ApiAuth) -> Self {
+        self.api_auth = Some(Arc::new(auth));
+        self
     }
 
     /// Add an unlocked vault manager to the daemon state.
     pub fn add_vault(&self, mgr: Arc<VaultManager>) -> String {
         let vid = mgr.header.vault_id.clone();
-        let mut vaults = self.vaults.lock().unwrap();
+        let mut vaults = self.vaults.lock_or_recover();
         vaults.insert(vid.clone(), mgr);
-        let mut def = self.default_vault.lock().unwrap();
+        let mut def = self.default_vault.lock_or_recover();
         *def = Some(vid.clone());
         vid
     }
@@ -147,7 +160,7 @@ impl DaemonState {
     /// Add an unlocked vault manager only if no lock/restore is currently holding its lifecycle gate.
     pub fn try_add_vault(&self, mgr: Arc<VaultManager>) -> Result<String> {
         let vid = mgr.header.vault_id.clone();
-        let lc = self.vault_lifecycle.lock().unwrap();
+        let lc = self.vault_lifecycle.lock_or_recover();
         if lc.locking.contains(&vid) {
             return Err(anyhow!(
                 "Vault '{vid}' is currently being locked or restored; retry shortly"
@@ -158,13 +171,13 @@ impl DaemonState {
 
     /// Lookup an unlocked vault by optional `vault_id`, falling back to the default vault.
     pub fn get_vault(&self, vault_id: Option<&str>) -> Result<Arc<VaultManager>> {
-        let vaults = self.vaults.lock().unwrap();
+        let vaults = self.vaults.lock_or_recover();
         if let Some(id) = vault_id {
             vaults
                 .get(id)
                 .cloned()
                 .ok_or_else(|| anyhow!("Vault with ID '{id}' is not currently unlocked in tarfsd"))
-        } else if let Some(ref def_id) = *self.default_vault.lock().unwrap() {
+        } else if let Some(ref def_id) = *self.default_vault.lock_or_recover() {
             vaults
                 .get(def_id)
                 .cloned()
@@ -182,11 +195,11 @@ impl DaemonState {
 
     /// Remove an unlocked vault manager from daemon state, updating `default_vault`.
     pub fn remove_vault(&self, vault_id: &str) -> Result<()> {
-        let mut vaults = self.vaults.lock().unwrap();
+        let mut vaults = self.vaults.lock_or_recover();
         if vaults.remove(vault_id).is_none() {
             return Err(anyhow!("Vault with ID '{vault_id}' is not currently unlocked in tarfsd"));
         }
-        let mut def = self.default_vault.lock().unwrap();
+        let mut def = self.default_vault.lock_or_recover();
         if def.as_deref() == Some(vault_id) {
             *def = vaults.keys().next().cloned();
         }
@@ -195,7 +208,7 @@ impl DaemonState {
 
     /// List all unlocked vault IDs.
     pub fn list_vault_ids(&self) -> Vec<String> {
-        let vaults = self.vaults.lock().unwrap();
+        let vaults = self.vaults.lock_or_recover();
         let mut ids: Vec<String> = vaults.keys().cloned().collect();
         ids.sort();
         ids
@@ -212,7 +225,7 @@ impl DaemonState {
         vault_id: Option<&str>,
         view_name: &str,
     ) -> Result<Option<(String, Arc<Mutex<LocalMountHandle>>)>> {
-        let mounts = self.mounts.lock().unwrap();
+        let mounts = self.mounts.lock_or_recover();
         if let Some(vid) = vault_id {
             let key = Self::mount_key(vid, view_name);
             return Ok(mounts.get(&key).cloned().map(|h| (key, h)));
@@ -545,8 +558,7 @@ impl Drop for MountPointReservation {
     fn drop(&mut self) {
         self.state
             .reserved_mount_points
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .remove(&self.canonical_path);
     }
 }
@@ -639,7 +651,7 @@ pub struct VaultMountGuard {
 
 impl Drop for VaultMountGuard {
     fn drop(&mut self) {
-        let mut lc = self.state.vault_lifecycle.lock().unwrap();
+        let mut lc = self.state.vault_lifecycle.lock_or_recover();
         if let Some(n) = lc.active_mounts.get_mut(&self.vault_id) {
             *n = n.saturating_sub(1);
             if *n == 0 {
@@ -658,8 +670,7 @@ impl Drop for VaultLockGuard {
     fn drop(&mut self) {
         self.state
             .vault_lifecycle
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .locking
             .remove(&self.vault_id);
     }
@@ -673,8 +684,7 @@ impl Drop for CloudReconfigGuard {
     fn drop(&mut self) {
         self.state
             .vault_lifecycle
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .cloud_reconfiguring = false;
     }
 }
@@ -692,7 +702,7 @@ impl DaemonState {
         vault_id: &str,
         mgr: &Arc<VaultManager>,
     ) -> Result<VaultMountGuard> {
-        let mut lc = self.vault_lifecycle.lock().unwrap();
+        let mut lc = self.vault_lifecycle.lock_or_recover();
         if lc.cloud_reconfiguring {
             return Err(anyhow!(
                 "Cloud Drive reconfiguration is in progress; cannot mount"
@@ -703,8 +713,7 @@ impl DaemonState {
         }
         let still_registered = self
             .vaults
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .get(vault_id)
             .is_some_and(|cur| Arc::ptr_eq(cur, mgr));
         if !still_registered {
@@ -723,7 +732,7 @@ impl DaemonState {
     /// While the guard is held no new mount may start, so a post-guard recheck of
     /// `state.mounts` is authoritative.
     pub fn begin_vault_lock(self: &Arc<Self>, vault_id: &str) -> Result<VaultLockGuard> {
-        let mut lc = self.vault_lifecycle.lock().unwrap();
+        let mut lc = self.vault_lifecycle.lock_or_recover();
         if lc.active_mounts.get(vault_id).copied().unwrap_or(0) > 0 {
             return Err(anyhow!(
                 "Cannot lock vault '{vault_id}' while a mount is in progress; retry shortly"
@@ -754,15 +763,15 @@ impl DaemonState {
     }
 
     pub fn begin_cloud_reconfig(self: &Arc<Self>) -> Result<CloudReconfigGuard> {
-        let mut lc = self.vault_lifecycle.lock().unwrap();
+        let mut lc = self.vault_lifecycle.lock_or_recover();
         if lc.cloud_reconfiguring {
             return Err(anyhow!(
                 "Another Cloud Drive reconfiguration is already in progress"
             ));
         }
         if !lc.active_mounts.is_empty()
-            || !self.mounts.lock().unwrap().is_empty()
-            || !self.reserved_mount_points.lock().unwrap().is_empty()
+            || !self.mounts.lock_or_recover().is_empty()
+            || !self.reserved_mount_points.lock_or_recover().is_empty()
         {
             return Err(anyhow!(
                 "Cannot switch Cloud Drive mode, provider, or destination while mounts are active; unmount all views first"
@@ -781,7 +790,7 @@ impl DaemonState {
         mount_point: &Path,
     ) -> Result<MountPointReservation> {
         let canon = canonicalize_mount_point(mount_point);
-        let mut reserved = self.reserved_mount_points.lock().unwrap();
+        let mut reserved = self.reserved_mount_points.lock_or_recover();
         if !reserved.insert(canon.clone()) {
             return Err(anyhow!(
                 "Mount point '{}' is already reserved by an in-flight mount",

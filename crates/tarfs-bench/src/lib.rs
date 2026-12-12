@@ -1,4 +1,5 @@
 //! TarFS Performance Benchmarking, Optimization & Stress Testing Harness (`tarfs-bench`).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 pub mod config;
 pub mod corpus;

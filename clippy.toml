@@ -1,0 +1,6 @@
+# Poisoned locks must be handled explicitly; see crates/tarfs-crypto/src/sync.rs.
+disallowed-methods = [
+    { path = "std::sync::Mutex::lock", reason = "use MutexExt::lock_or_recover or lock_checked (tarfs_crypto::sync)" },
+    { path = "std::sync::RwLock::read", reason = "use RwLockExt::read_or_recover or read_checked (tarfs_crypto::sync)" },
+    { path = "std::sync::RwLock::write", reason = "use RwLockExt::write_or_recover or write_checked (tarfs_crypto::sync)" },
+]

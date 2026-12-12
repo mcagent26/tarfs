@@ -1,11 +1,19 @@
 //! Integration tests for POSIX VFS operations, Full-File Copy-on-Write (`upper/`),
 //! Zero-Copy Renames, Symlinks, Permissions, and WAL Crash-Recovery.
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use tarfs_crypto::keychain::MemoryKeychain;
 use tarfs_tar::EntryKind;
 use tarfs_vfs::*;
 use tarfs_vfs::provider::safe_remove_file;
+
+/// Root bypasses POSIX permission checks, so tests that rely on chmod to inject
+/// failures cannot observe them. Such tests skip when running as root.
+fn running_as_root() -> bool {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() == 0 }
+}
 
 fn setup_test_vault() -> (tempfile::TempDir, std::sync::Arc<VaultManager>) {
     let tmp = tempfile::tempdir().unwrap();
@@ -1159,6 +1167,10 @@ fn test_two_filesystem_provider_instances_serialize_same_layer_recovery() {
 #[cfg(unix)]
 #[test]
 fn test_safe_remove_file_surfaces_metadata_errors_but_tolerates_absence() {
+    if running_as_root() {
+        eprintln!("skipping {}: root bypasses permission checks", module_path!());
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().unwrap();
     // Missing file: success.

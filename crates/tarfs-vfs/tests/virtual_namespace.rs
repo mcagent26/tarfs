@@ -4,6 +4,7 @@
 //! "Test read-only/status/conflicts contents, xattr get/set validation, `.tarfs/ctl`
 //! commands, permissions, invalid commands, and that virtual paths cannot shadow or
 //! mutate real user paths."
+#![allow(clippy::disallowed_methods)]
 
 use serde_json::Value;
 use tarfs_vfs::*;

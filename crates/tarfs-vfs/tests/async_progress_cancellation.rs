@@ -5,8 +5,16 @@
 //! - Phase progress across VFS workflows is monotonic (`0..=100`)
 //! - Cancelling during upload, compaction, or reconcile leaves committed `ViewHead` and remote DAG
 //!   intact with no orphan `.tar` files or lost CoW data.
+#![allow(clippy::disallowed_methods)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Root bypasses POSIX permission checks, so tests that rely on chmod to inject
+/// failures cannot observe them. Such tests skip when running as root.
+fn running_as_root() -> bool {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() == 0 }
+}
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tarfs_vfs::*;
@@ -520,6 +528,10 @@ fn test_delete_view_and_cleanup_stale_cache_progress_and_cancel() {
 #[cfg(unix)]
 #[test]
 fn test_cancellation_propagates_local_cleanup_failure() {
+    if running_as_root() {
+        eprintln!("skipping {}: root bypasses permission checks", module_path!());
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
 
     let tmp = tempfile::tempdir().unwrap();

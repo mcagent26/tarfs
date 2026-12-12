@@ -1,5 +1,6 @@
 //! SQLite-backed persistent state store (`<runtime_dir>/state.db`) for `tarfsd`.
 
+use tarfs_crypto::sync::MutexExt;
 use anyhow::{Context, Result};
 use chrono::Utc;
 use rusqlite::{params, Connection};
@@ -56,7 +57,7 @@ impl DaemonStore {
     }
 
     fn init_schema(&self) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock_or_recover();
         conn.execute_batch(
             "
             PRAGMA journal_mode = WAL;
@@ -79,7 +80,7 @@ impl DaemonStore {
     }
 
     pub fn upsert_mount(&self, rec: &TrackedMountRecord) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock_or_recover();
         let now = if rec.updated_at.is_empty() {
             Utc::now().to_rfc3339()
         } else {
@@ -111,7 +112,7 @@ impl DaemonStore {
     }
 
     pub fn remove_mount(&self, vault_id: &str, view_name: &str) -> Result<bool> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock_or_recover();
         let rows = conn.execute(
             "DELETE FROM tracked_mounts WHERE vault_id = ?1 AND view_name = ?2",
             params![vault_id, view_name],
@@ -120,7 +121,7 @@ impl DaemonStore {
     }
 
     pub fn list_mounts(&self) -> Result<Vec<TrackedMountRecord>> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock_or_recover();
         let mut stmt = conn.prepare(
             "SELECT vault_id, view_name, vault_dir, cache_dir, mount_point, mount_backend, read_only, updated_at
              FROM tracked_mounts

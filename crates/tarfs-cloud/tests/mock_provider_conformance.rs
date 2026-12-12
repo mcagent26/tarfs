@@ -1,4 +1,5 @@
 //! Comprehensive mock provider conformance test suite for Google Drive, OneDrive, and S3.
+#![allow(clippy::disallowed_methods)]
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};

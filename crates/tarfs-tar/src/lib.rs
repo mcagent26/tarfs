@@ -1,4 +1,5 @@
 //! `tarfs-tar`: Indexed encrypted tar archive engine (`ratarmount` + DAG layer model).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 pub mod blob;
 pub mod cache;

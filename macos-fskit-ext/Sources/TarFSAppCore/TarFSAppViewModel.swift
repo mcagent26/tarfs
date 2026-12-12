@@ -54,7 +54,7 @@ public enum TarFSMountBackendOption: String, CaseIterable {
     }
 }
 
-public struct DaemonViewSummary: Identifiable {
+public struct DaemonViewSummary: Identifiable, Equatable {
     public let id: String
     public let viewName: String
     public let vaultId: String
@@ -66,7 +66,7 @@ public struct DaemonViewSummary: Identifiable {
     public let readOnly: Bool
 }
 
-public struct DaemonVaultSummary: Identifiable {
+public struct DaemonVaultSummary: Identifiable, Equatable {
     public let id: String
     public let vaultId: String
     let vaultDir: String
@@ -74,13 +74,13 @@ public struct DaemonVaultSummary: Identifiable {
     let activeView: String?
 }
 
-struct DirtyEntryItem: Identifiable {
-    let id = UUID()
+struct DirtyEntryItem: Identifiable, Equatable {
+    var id: String { path }
     let path: String
     let status: String
 }
 
-struct LayerEntryItem: Identifiable {
+struct LayerEntryItem: Identifiable, Equatable {
     var id: String { layerId }
     let layerId: String
     let parentId: String
@@ -91,8 +91,8 @@ struct LayerEntryItem: Identifiable {
     let tarSize: UInt64?
 }
 
-struct ConflictEntryItem: Identifiable {
-    let id = UUID()
+struct ConflictEntryItem: Identifiable, Equatable {
+    var id: String { path }
     let path: String
     let detail: String
     let localSummary: String
@@ -133,7 +133,7 @@ public struct DetectedSyncFolder: Identifiable, Hashable {
     }
 }
 
-public struct DiscoveredVaultItem: Identifiable {
+public struct DiscoveredVaultItem: Identifiable, Equatable {
     public let id: String
     public let vaultDir: String
     public let name: String
@@ -652,7 +652,7 @@ public final class TarFSAppViewModel: ObservableObject {
             }
         }
 
-        discoveredVaults = items
+        setIfChanged(\.discoveredVaults, items)
     }
 
     func upsertSavedVault(_ saved: SavedVaultConfig) {
@@ -1371,6 +1371,14 @@ public final class TarFSAppViewModel: ObservableObject {
         return parsed
     }
 
+    /// Assigns only when the value differs so `@Published` subscribers (and the
+    /// AppKit views they rebuild) are not woken by every 3s poll with identical data.
+    /// Uses a key path (not `inout`): an `inout` write-back to a `@Published` property
+    /// would publish even when the value is unchanged.
+    private func setIfChanged<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<TarFSAppViewModel, T>, _ newValue: T) {
+        if self[keyPath: keyPath] != newValue { self[keyPath: keyPath] = newValue }
+    }
+
     public func refreshStatus(force: Bool = true) async {
         if isRefreshingStatus {
             guard force else { return }
@@ -1386,8 +1394,8 @@ public final class TarFSAppViewModel: ObservableObject {
             let resp = try await requestJSON(path: "/api/v1/status", longRunning: false)
             let ok = (resp["ok"] as? Bool) ?? false
             let wasConnected = daemonConnected
-            daemonConnected = ok
-            daemonStatusText = ok ? "Connected (HTTPS)" : "Daemon error"
+            setIfChanged(\.daemonConnected, ok)
+            setIfChanged(\.daemonStatusText, ok ? "Connected (HTTPS)" : "Daemon error")
             if ok && (!wasConnected || !didAttemptCloudSyncOnConnect) && userConfig.cloudDrive.mode == .directApi {
                 didAttemptCloudSyncOnConnect = true
                 _ = await configureCloudDriveOnDaemon()
@@ -1396,11 +1404,11 @@ public final class TarFSAppViewModel: ObservableObject {
                 await scanForVaults()
             }
             if let data = resp["data"] as? [String: Any] {
-                daemonVersion = (data["version"] as? String) ?? "0.1.0"
+                setIfChanged(\.daemonVersion, (data["version"] as? String) ?? "0.1.0")
                 if let supported = data["supported_mount_backends"] as? [String], !supported.isEmpty {
-                    supportedMountBackends = supported
+                    setIfChanged(\.supportedMountBackends, supported)
                 } else {
-                    supportedMountBackends = ["projection"]
+                    setIfChanged(\.supportedMountBackends, ["projection"])
                 }
                 normalizeUnsupportedSavedBackends()
                 let unlocked = (data["unlocked"] as? Bool) ?? false
@@ -1410,7 +1418,7 @@ public final class TarFSAppViewModel: ObservableObject {
                 if unlocked {
                     if let vaultsResp = try? await requestJSON(path: "/api/v1/vaults"),
                        let vaultList = vaultsResp["data"] as? [[String: Any]] {
-                        vaults = vaultList.map { v in
+                        let newVaults = vaultList.map { v in
                             DaemonVaultSummary(
                                 id: (v["vault_id"] as? String) ?? UUID().uuidString,
                                 vaultId: (v["vault_id"] as? String) ?? "",
@@ -1419,8 +1427,9 @@ public final class TarFSAppViewModel: ObservableObject {
                                 activeView: nil
                             )
                         }
+                        setIfChanged(\.vaults, newVaults)
                     } else if !statusVaultId.isEmpty {
-                        vaults = [
+                        setIfChanged(\.vaults, [
                             DaemonVaultSummary(
                                 id: statusVaultId,
                                 vaultId: statusVaultId,
@@ -1428,16 +1437,16 @@ public final class TarFSAppViewModel: ObservableObject {
                                 locked: false,
                                 activeView: nil
                             )
-                        ]
+                        ])
                     } else {
-                        vaults = []
+                        setIfChanged(\.vaults, [])
                     }
                 } else {
-                    vaults = []
+                    setIfChanged(\.vaults, [])
                 }
 
                 if let viewList = data["views"] as? [[String: Any]] {
-                    views = viewList.map { vw in
+                    let newViews = viewList.map { vw in
                         let name = (vw["view_name"] as? String) ?? "main"
                         let vid = (vw["vault_id"] as? String) ?? statusVaultId
                         let savedBackend = userConfig.vaults.first(where: { expandPath($0.vaultDir) == expandPath(statusVaultDir) })?.mountBackend
@@ -1453,11 +1462,12 @@ public final class TarFSAppViewModel: ObservableObject {
                             readOnly: (vw["read_only"] as? Bool) ?? false
                         )
                     }
+                    setIfChanged(\.views, newViews)
                     if let first = views.first, !views.contains(where: { $0.viewName == selectedViewName }) {
                         selectedViewName = first.viewName
                     }
                 } else {
-                    views = []
+                    setIfChanged(\.views, [])
                 }
                 await refreshDetachedMounts()
                 rebuildDiscoveredVaults()
@@ -1476,7 +1486,7 @@ public final class TarFSAppViewModel: ObservableObject {
         do {
             let resp = try await requestJSON(path: "/api/v1/mounts/detached", longRunning: false)
             if let list = resp["data"] as? [[String: Any]] {
-                detachedMounts = list.map { d in
+                let newDetached = list.map { d in
                     DetachedMountItem(
                         vaultId: (d["vault_id"] as? String) ?? "",
                         vaultDir: (d["vault_dir"] as? String) ?? "",
@@ -1493,8 +1503,9 @@ public final class TarFSAppViewModel: ObservableObject {
                         reason: (d["reason"] as? String) ?? "detached"
                     )
                 }
+                setIfChanged(\.detachedMounts, newDetached)
             } else {
-                detachedMounts = []
+                setIfChanged(\.detachedMounts, [])
             }
         } catch {
             // Keep prior state on transient error
@@ -2079,13 +2090,14 @@ public final class TarFSAppViewModel: ObservableObject {
         do {
             let resp = try await requestJSON(path: "/api/v1/views/\(viewName)/dirty\(vaultQuery(vaultId))")
             if let dict = resp["data"] as? [String: [String: Any]] {
-                dirtyEntries = dict.keys.sorted().map { path in
+                let newDirty: [DirtyEntryItem] = dict.keys.sorted().map { path in
                     let info = dict[path]
                     let kind = (info?["change_kind"] as? String) ?? (info?["kind"] as? String) ?? info?.keys.first ?? "dirty"
                     return DirtyEntryItem(path: path, status: kind)
                 }
+                setIfChanged(\.dirtyEntries, newDirty)
             } else {
-                dirtyEntries = []
+                setIfChanged(\.dirtyEntries, [])
             }
         } catch {
             setFeedback(error.localizedDescription, error: true)
@@ -2518,7 +2530,7 @@ public final class TarFSAppViewModel: ObservableObject {
         do {
             let resp = try await requestJSON(path: "/api/v1/views/\(viewName)/conflicts\(vaultQuery(vaultId))")
             if let dict = resp["data"] as? [String: Any] {
-                conflicts = dict.keys.sorted().map { path in
+                let newConflicts: [ConflictEntryItem] = dict.keys.sorted().map { path in
                     let info = dict[path] as? [String: Any]
                     let kind = (info?["kind"] as? String) ?? "conflict"
                     let sourceView = (info?["source_view"] as? String) ?? "incoming"
@@ -2545,8 +2557,9 @@ public final class TarFSAppViewModel: ObservableObject {
                         incomingSummary: incomingStr
                     )
                 }
+                setIfChanged(\.conflicts, newConflicts)
             } else {
-                conflicts = []
+                setIfChanged(\.conflicts, [])
             }
         } catch {
             setFeedback(error.localizedDescription, error: true)

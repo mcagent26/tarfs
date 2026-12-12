@@ -6,6 +6,7 @@
 //!         recursive subtree rename migrates both upper WAL and lower composite entries.
 //! - Target-only metadata merge preservation & conflicting metadata conflict detection
 //! - Compaction rejected when live clones share ancestry
+#![allow(clippy::disallowed_methods)]
 
 use std::fs;
 use tarfs_vfs::*;

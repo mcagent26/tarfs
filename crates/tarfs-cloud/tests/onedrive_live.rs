@@ -6,6 +6,7 @@
 //! TARFS_ONEDRIVE_ACCESS_TOKEN="EwB..." \
 //! cargo test -p tarfs-cloud --test onedrive_live -- --ignored --nocapture
 //! ```
+#![allow(clippy::disallowed_methods)]
 
 use std::sync::Arc;
 use tarfs_cloud::*;

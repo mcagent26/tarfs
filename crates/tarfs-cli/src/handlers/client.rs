@@ -11,6 +11,13 @@ use std::path::{Path, PathBuf};
 pub fn build_daemon_client(tls_cert: Option<&Path>) -> Result<reqwest::Client> {
     let mut builder = reqwest::Client::builder();
 
+    if let Some(mut value) = load_daemon_token(tls_cert) {
+        value.set_sensitive(true);
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(reqwest::header::AUTHORIZATION, value);
+        builder = builder.default_headers(headers);
+    }
+
     if let Some(cert_path) = tls_cert {
         let pem = std::fs::read(cert_path)
             .with_context(|| format!("Failed to read TLS certificate at {:?}", cert_path))?;
@@ -32,6 +39,36 @@ pub fn build_daemon_client(tls_cert: Option<&Path>) -> Result<reqwest::Client> {
     builder
         .build()
         .context("Failed to construct HTTP/HTTPS daemon client")
+}
+
+/// Load the per-session `tarfsd` bearer token (`<runtime_dir>/daemon.token`) as an
+/// `Authorization` header value. The runtime directory is the parent of the `tls/` directory that
+/// holds the daemon certificate. Returns `None` if no token file is found (e.g. daemon not running).
+fn load_daemon_token(tls_cert: Option<&Path>) -> Option<reqwest::header::HeaderValue> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    match tls_cert {
+        Some(cert) => {
+            // Cert normally lives at `<runtime_dir>/tls/cert.pem`; also accept `<runtime_dir>/<cert>`.
+            candidates.extend(runtime_dir_of_cert(cert));
+            candidates.extend(cert.parent().map(Path::to_path_buf));
+        }
+        None => candidates.extend(default_tls_cert_candidates().iter().filter_map(|c| runtime_dir_of_cert(c))),
+    }
+    for dir in candidates {
+        let Ok(raw) = std::fs::read_to_string(dir.join("daemon.token")) else { continue };
+        let token = raw.trim();
+        if token.is_empty() {
+            continue;
+        }
+        if let Ok(v) = reqwest::header::HeaderValue::from_str(&format!("Bearer {token}")) {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn runtime_dir_of_cert(cert: &Path) -> Option<PathBuf> {
+    cert.parent()?.parent().map(Path::to_path_buf)
 }
 
 fn default_tls_cert_candidates() -> Vec<PathBuf> {

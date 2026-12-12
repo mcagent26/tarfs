@@ -6,6 +6,13 @@ use std::sync::Arc;
 use tarfsd::{build_router, DaemonSingletonLock, DaemonState};
 use tower::ServiceExt;
 
+/// Root bypasses POSIX permission checks, so tests that rely on chmod to inject
+/// failures cannot observe them. Such tests skip when running as root.
+fn running_as_root() -> bool {
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    unsafe { libc::geteuid() == 0 }
+}
+
 #[tokio::test]
 async fn test_rest_api_full_lifecycle() {
     let tmp = tempfile::tempdir().unwrap();
@@ -400,6 +407,10 @@ async fn test_multi_vault_lifecycle() {
 
 #[tokio::test]
 async fn test_retryable_unmount_on_persistent_failure() {
+    if running_as_root() {
+        eprintln!("skipping {}: root bypasses permission checks", module_path!());
+        return;
+    }
     let tmp = tempfile::tempdir().unwrap();
     let vault_dir = tmp.path().join("vault");
     let cache_dir = tmp.path().join("cache");
@@ -756,6 +767,10 @@ async fn test_unix_domain_socket_listener_lifecycle() {
 
 #[tokio::test]
 async fn test_api_snapshot_fails_closed_on_reconciliation_failure() {
+    if running_as_root() {
+        eprintln!("skipping {}: root bypasses permission checks", module_path!());
+        return;
+    }
     use std::os::unix::fs::PermissionsExt;
     use tarfs_mount::LocalMountHandle;
 
@@ -918,6 +933,38 @@ async fn test_daemon_stream_mode_capabilities_check() {
     let body: serde_json::Value = serde_json::from_slice(&body_bytes).unwrap();
     assert_eq!(body["data"]["stream_mode"], true);
     assert_eq!(body["data"]["has_remote_provider"], true);
+}
+
+#[tokio::test]
+async fn test_status_survives_poisoned_state_locks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let state = Arc::new(DaemonState::new(tmp.path().join("run"), false));
+    for poison in [0, 1] {
+        let st = state.clone();
+        let _ = std::thread::spawn(move || {
+            if poison == 0 {
+                let _g = st.mounts.lock().unwrap();
+                panic!("poison mounts");
+            } else {
+                let _g = st.vaults.lock().unwrap();
+                panic!("poison vaults");
+            }
+        })
+        .join();
+    }
+    assert!(state.mounts.is_poisoned() && state.vaults.is_poisoned());
+    let app = build_router(state);
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/api/v1/status")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! 3-Way DAG Merge Engine, Conflict Resolution, Incremental Snapshots, Verified Backups,
 //! and Extended Attributes (`xattr`) / `.tarfs/ctl` actions on `TarFsView`.
 
+use tarfs_crypto::sync::MutexExt;
 use anyhow::{ anyhow, Context, Result };
 use chrono::Utc;
 use std::collections::BTreeSet;
@@ -405,7 +406,7 @@ impl TarFsView {
             return Ok(());
         };
         let (pending_merge_parent, local_head) = {
-            let guard = self.inner.lock().unwrap();
+            let guard = self.inner.lock_checked()?;
             (
                 guard.wal.pending_merge_parent.clone(),
                 guard.head.head_layer_id.clone(),
@@ -456,7 +457,7 @@ impl TarFsView {
             p.check_cancelled("Snapshot")?;
             p.report(20, "Scanning CoW changes");
         }
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock_checked()?;
 
         if !guard.wal.conflicts.is_empty() && !force {
             return Err(anyhow!(
@@ -585,7 +586,7 @@ impl TarFsView {
             scan_ms,
             mut report,
         ) = {
-            let mut guard = self.inner.lock().unwrap();
+            let mut guard = self.inner.lock_checked()?;
 
             if guard.frozen_overlay.is_some() {
                 return Err(anyhow!(
@@ -703,7 +704,7 @@ impl TarFsView {
                 if let Some(p) = progress {
                     p.report(92, "Finalizing local view state");
                 }
-                let mut guard = self.inner.lock().unwrap();
+                let mut guard = self.inner.lock_checked()?;
                 let t_merge_start = std::time::Instant::now();
                 candidate_head.save(&self.vault_dir, &self.master_key)?;
                 guard.head = candidate_head;
@@ -745,7 +746,7 @@ impl TarFsView {
             }
             Err(e) => {
                 // Upload or head publication failed: preserve un-overwritten upper_gen1 entries for retry!
-                let mut guard = self.inner.lock().unwrap();
+                let mut guard = self.inner.lock_checked()?;
                 guard.wal.frozen_overlay = None;
                 if let Some(frozen) = guard.frozen_overlay.take() {
                     for (k, entry) in frozen.dirty {
@@ -787,7 +788,7 @@ impl TarFsView {
     /// Perform a 3-way merge into `self` directly from an incoming head layer ID.
     pub fn merge_from_head(&self, src_head_id: &str, source_view_label: Option<&str>) -> Result<MergeReport> {
         let view_label = source_view_label.unwrap_or(src_head_id);
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock_checked()?;
         if !guard.wal.dirty.is_empty() {
             return Err(anyhow!(
                 "Target view '{}' has uncommitted CoW changes. Please take a snapshot before merging.",
@@ -1033,7 +1034,7 @@ impl TarFsView {
     /// Resolve a file conflict in `.tarfs/merge/` using `Local`, `Incoming`, or `Both`.
     pub fn resolve_conflict(&self, path: &str, resolution: ConflictResolution) -> Result<()> {
         let rel = normalize_rel_path(path);
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock_checked()?;
         let conflict = guard
             .wal
             .conflicts
@@ -1117,7 +1118,7 @@ impl TarFsView {
             _ => {}
         }
 
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock_checked()?;
         let resolved_dirty = guard
             .wal
             .dirty
@@ -1178,7 +1179,7 @@ impl TarFsView {
             return Err(anyhow!("EACCES: Cannot set xattr on virtual namespace"));
         }
 
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock_checked()?;
         let now = Utc::now().timestamp();
         self.promote_frozen_entry_for_mutation(&mut guard, &rel)?;
 
@@ -1254,7 +1255,7 @@ impl TarFsView {
             "user.tarfs.view".to_string(),
             "user.tarfs.layer".to_string(),
         ];
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock_checked()?;
 
         let resolved_dirty = guard
             .wal
@@ -1298,7 +1299,7 @@ impl TarFsView {
         if name.starts_with("user.tarfs.") {
             return Err(anyhow!("EPERM: Cannot remove system xattr '{name}'"));
         }
-        let mut guard = self.inner.lock().unwrap();
+        let mut guard = self.inner.lock_checked()?;
         let now = Utc::now().timestamp();
         self.promote_frozen_entry_for_mutation(&mut guard, &rel)?;
 
@@ -1514,7 +1515,7 @@ impl TarFsView {
             }
             captured
         } else {
-            let guard = self.inner.lock().unwrap();
+            let guard = self.inner.lock_checked()?;
             vec![(guard.head.clone(), Vec::new())]
         };
 

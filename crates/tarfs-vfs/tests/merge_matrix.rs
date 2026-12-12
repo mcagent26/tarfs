@@ -1,5 +1,6 @@
 //! Comprehensive tests for the 3-Way DAG Merge Matrix, Conflict Classifications,
 //! Unrelated Histories, Repeated Merges, and all Resolution Mechanisms.
+#![allow(clippy::disallowed_methods)]
 
 use tarfs_vfs::*;
 

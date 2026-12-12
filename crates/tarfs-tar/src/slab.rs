@@ -1,5 +1,6 @@
 //! Shared refcounted on-demand buddy-coalescing `mmap` slab allocator and aggregate byte budget.
 
+use tarfs_crypto::sync::MutexExt;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -136,7 +137,7 @@ pub struct PoolGuard {
 impl Drop for PoolGuard {
     fn drop(&mut self) {
         if self.pool.active_transfers.fetch_sub(1, Ordering::SeqCst) == 1 {
-            let mut st = self.pool.state.lock().unwrap();
+            let mut st = self.pool.state.lock_or_recover();
             // Only unmap if no active slabs remain (defensive check).
             if st.active_cap == 0 {
                 st.arenas.clear();
@@ -166,7 +167,7 @@ impl BufferReservation {
 impl Drop for BufferReservation {
     fn drop(&mut self) {
         if self.bytes > 0 {
-            let mut st = self.pool.state.lock().unwrap();
+            let mut st = self.pool.state.lock_or_recover();
             st.raw_reserved = st.raw_reserved.saturating_sub(self.bytes);
             self.pool.cv.notify_all();
         }
@@ -230,7 +231,7 @@ impl AsRef<[u8]> for SlabLease {
 impl Drop for SlabLease {
     fn drop(&mut self) {
         if self.region.take().is_some() && self.block_size > 0 {
-            let mut st = self.pool.state.lock().unwrap();
+            let mut st = self.pool.state.lock_or_recover();
             st.active_cap = st.active_cap.saturating_sub(self.block_size);
             st.pooled_cap += self.block_size;
             self.pool
@@ -313,19 +314,19 @@ impl SlabPool {
     }
 
     pub fn active_slab_bytes(&self) -> usize {
-        self.state.lock().unwrap().active_cap
+        self.state.lock_or_recover().active_cap
     }
 
     pub fn pooled_bytes(&self) -> usize {
-        self.state.lock().unwrap().pooled_cap
+        self.state.lock_or_recover().pooled_cap
     }
 
     pub fn mapped_bytes(&self) -> usize {
-        self.state.lock().unwrap().mapped_bytes
+        self.state.lock_or_recover().mapped_bytes
     }
 
     pub fn reserved_bytes(&self) -> usize {
-        let st = self.state.lock().unwrap();
+        let st = self.state.lock_or_recover();
         st.active_cap + st.raw_reserved
     }
 
@@ -563,7 +564,7 @@ impl SlabPool {
         }
 
         let pool_guard = self.acquire_pool_guard();
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state.lock_or_recover();
         loop {
             if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
                 return Err(SlabError::Cancelled(
@@ -612,7 +613,7 @@ impl SlabPool {
             });
         }
 
-        let mut st = self.state.lock().unwrap();
+        let mut st = self.state.lock_or_recover();
         loop {
             if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
                 return Err(SlabError::Cancelled(

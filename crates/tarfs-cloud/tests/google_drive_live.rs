@@ -6,6 +6,7 @@
 //! TARFS_GDRIVE_ACCESS_TOKEN="ya29..." \
 //! cargo test -p tarfs-cloud --test google_drive_live -- --ignored --nocapture
 //! ```
+#![allow(clippy::disallowed_methods)]
 
 use std::sync::Arc;
 use tarfs_cloud::*;

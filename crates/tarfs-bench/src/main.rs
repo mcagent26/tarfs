@@ -1,4 +1,5 @@
 //! TarFS Performance Benchmark CLI Entry Point (`tarfs-bench`).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 use anyhow::Result;
 use clap::Parser;

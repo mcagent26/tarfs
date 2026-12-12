@@ -2,6 +2,7 @@
 //!
 //! Verifies null pointers, memory freeing, invalid UTF-8/JSON, oversized payloads,
 //! unknown actions, disconnects, and concurrent calls without panic or memory unsafety.
+#![allow(clippy::disallowed_methods)]
 
 use std::ffi::{ CStr, CString };
 use std::sync::Arc;

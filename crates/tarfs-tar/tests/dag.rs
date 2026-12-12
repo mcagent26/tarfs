@@ -1,4 +1,5 @@
 //! DAG ordering, LCA, cycle/missing-parent rejection, tree flattening and the composite index.
+#![allow(clippy::disallowed_methods)]
 
 mod common;
 
