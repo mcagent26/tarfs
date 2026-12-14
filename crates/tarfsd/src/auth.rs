@@ -12,7 +12,7 @@
 use anyhow::{anyhow, Context, Result};
 use axum::{
     extract::{Request, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     middleware::Next,
     response::{IntoResponse, Response},
     Json,
@@ -90,12 +90,24 @@ impl ApiAuth {
         self.allowed_hosts.iter().any(|h| *h == host)
     }
 
-    /// Validate `Host` and `Origin` headers for a TCP/HTTPS request.
-    fn check_host_and_origin(&self, headers: &HeaderMap) -> Result<(), &'static str> {
-        let host = headers
-            .get(header::HOST)
-            .and_then(|v| v.to_str().ok())
-            .ok_or("Missing or invalid Host header")?;
+    /// Validate `Host` (or HTTP/2 `:authority`) and `Origin` headers for a TCP/HTTPS request.
+    fn check_host_and_origin(&self, headers: &HeaderMap, uri: &Uri) -> Result<(), &'static str> {
+        let header_host = match headers.get(header::HOST) {
+            Some(v) => Some(v.to_str().map_err(|_| "Missing or invalid Host header")?),
+            None => None,
+        };
+        let uri_authority = uri.authority().map(|a| a.as_str());
+        let host = match (header_host, uri_authority) {
+            (Some(h), Some(a)) => {
+                if !h.eq_ignore_ascii_case(a) {
+                    return Err("Host header does not match request authority");
+                }
+                h
+            }
+            (Some(h), None) => h,
+            (None, Some(a)) => a,
+            (None, None) => return Err("Missing or invalid Host header"),
+        };
         if !self.host_allowed(host) {
             return Err("Host header not allowed");
         }
@@ -237,7 +249,7 @@ pub async fn api_auth_middleware(
     if matches!(req.extensions().get::<TransportKind>(), Some(TransportKind::Unix)) {
         return next.run(req).await;
     }
-    if let Err(msg) = auth.check_host_and_origin(req.headers()) {
+    if let Err(msg) = auth.check_host_and_origin(req.headers(), req.uri()) {
         return deny(StatusCode::FORBIDDEN, msg);
     }
     // The dashboard shell is static HTML with no data; every API route needs the token.

@@ -100,6 +100,30 @@ async fn localhost_and_ipv6_hosts_are_allowed() {
 }
 
 #[tokio::test]
+async fn http2_uri_authority_is_accepted_when_host_header_is_absent() {
+    let app = app();
+    for authority in ["127.0.0.1:7860", "localhost:7860", "[::1]:7860"] {
+        let r = req(Request::builder()
+            .uri(format!("https://{authority}/api/v1/status"))
+            .header("authorization", format!("Bearer {TOKEN}")));
+        assert_eq!(status(&app, r).await, StatusCode::OK, "authority {authority}");
+    }
+
+    // Disallowed HTTP/2 :authority is still forbidden.
+    let r = req(Request::builder()
+        .uri("https://evil.example:7860/api/v1/status")
+        .header("authorization", format!("Bearer {TOKEN}")));
+    assert_eq!(status(&app, r).await, StatusCode::FORBIDDEN);
+
+    // Mismatched Host header and URI authority is forbidden.
+    let r = req(Request::builder()
+        .uri("https://127.0.0.1:7860/api/v1/status")
+        .header("host", "localhost:7860")
+        .header("authorization", format!("Bearer {TOKEN}")));
+    assert_eq!(status(&app, r).await, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn cross_origin_requests_are_forbidden_and_get_no_cors_headers() {
     let app = app();
     let r = req(get("/api/v1/status")
