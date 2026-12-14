@@ -2846,6 +2846,7 @@ final class AboutPanelController: NSViewController {
     private var cancellables = Set<AnyCancellable>()
 
     private let appVersionLabel = PanelUI.makeSelectableValueLabel()
+    private let gitCommitLabel = PanelUI.makeSelectableValueLabel()
     private let daemonVersionLabel = PanelUI.makeSelectableValueLabel()
     private let osVersionLabel = PanelUI.makeSelectableValueLabel()
     private let extOutputView = NSTextView()
@@ -2878,6 +2879,7 @@ final class AboutPanelController: NSViewController {
         let (versionBox, versionStack) = PanelUI.card(title: "TarFS Version & Environment")
         let versionRows = NSStackView(views: [
             PanelUI.keyValueRow("Application Version:", valueLabel: appVersionLabel, keyWidth: 145),
+            PanelUI.keyValueRow("Git Commit:", valueLabel: gitCommitLabel, keyWidth: 145),
             PanelUI.keyValueRow("Daemon Version:", valueLabel: daemonVersionLabel, keyWidth: 145),
             PanelUI.keyValueRow("macOS Version:", valueLabel: osVersionLabel, keyWidth: 145),
         ])
@@ -2907,6 +2909,7 @@ final class AboutPanelController: NSViewController {
         stack.addArrangedSubview(extBox)
 
         osVersionLabel.stringValue = ProcessInfo.processInfo.operatingSystemVersionString
+        gitCommitLabel.stringValue = viewModel.gitBuildDisplay
 
         viewModel.$daemonVersion
             .receive(on: RunLoop.main)

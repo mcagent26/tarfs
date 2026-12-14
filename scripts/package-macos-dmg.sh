@@ -9,6 +9,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 VERSION="0.1.0"
+GIT_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short HEAD 2>/dev/null || echo "unknown")"
+GIT_DATE="$(git -C "${REPO_ROOT}" show -s --format=%cs HEAD 2>/dev/null || echo "unknown")"
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
 SKIP_BUILD=0
 BUILD_PROFILE="release"
@@ -136,6 +138,10 @@ cat > "${CONTENTS_DIR}/Info.plist" <<PLIST
     <string>${VERSION}</string>
     <key>CFBundleVersion</key>
     <string>1</string>
+    <key>TarFSGitCommit</key>
+    <string>${GIT_COMMIT}</string>
+    <key>TarFSGitDate</key>
+    <string>${GIT_DATE}</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>

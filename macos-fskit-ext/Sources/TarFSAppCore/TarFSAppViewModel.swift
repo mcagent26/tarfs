@@ -332,6 +332,24 @@ public final class TarFSAppViewModel: ObservableObject {
         return daemonVersion != "-" ? daemonVersion : "0.1.0 (dev)"
     }
 
+    public static func formatGitBuildDisplay(info: [String: Any]?) -> String {
+        let commit = (info?["TarFSGitCommit"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let date = (info?["TarFSGitDate"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !commit.isEmpty && commit != "unknown" {
+            if !date.isEmpty && date != "unknown" {
+                return "\(commit) (\(date))"
+            }
+            return commit
+        }
+        return "dev (unbundled)"
+    }
+
+    public var gitBuildDisplay: String {
+        Self.formatGitBuildDisplay(info: Bundle.main.infoDictionary)
+    }
+
     private static let activityLogTimestampFormatter: DateFormatter = {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX")

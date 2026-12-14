@@ -1591,6 +1591,26 @@ private func runAllTests() async throws {
     }
     print("  ✓ MACOS-BUG-23: supported_mount_backends, config normalization, and backend gating")
 
+    assertEqual(
+        TarFSAppViewModel.formatGitBuildDisplay(info: [
+            "TarFSGitCommit": "7520267",
+            "TarFSGitDate": "2026-12-14",
+        ]),
+        "7520267 (2026-12-14)",
+        "formatGitBuildDisplay should include short hash and date"
+    )
+    assertEqual(
+        TarFSAppViewModel.formatGitBuildDisplay(info: ["TarFSGitCommit": "abc1234"]),
+        "abc1234",
+        "formatGitBuildDisplay should handle missing date"
+    )
+    assertEqual(
+        TarFSAppViewModel.formatGitBuildDisplay(info: nil),
+        "dev (unbundled)",
+        "formatGitBuildDisplay should fall back when unbundled"
+    )
+    print("  ✓ About panel Git Commit formatting and unbundled fallback")
+
     print("All TarFSApp automated tests passed successfully!")
 }
 
