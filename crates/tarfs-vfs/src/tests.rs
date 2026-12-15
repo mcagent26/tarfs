@@ -1157,7 +1157,9 @@ fn test_mount_reconcile_push_pull_diverged_and_sync_gate() {
     .unwrap();
     mgr_b.set_remote_provider(remote.clone());
     assert!(mgr_b.list_layers_for_view_summary("main").is_err());
-    assert_eq!(mgr_b.reconcile_view_for_mount("main").unwrap(), "pulled");
+    // Refresh-style best-effort sync fast-forwards an unmounted view that is behind remote.
+    assert_eq!(mgr_b.sync_view_with_remote_best_effort("main", false), "pulled");
+    assert_eq!(mgr_b.sync_view_with_remote_best_effort("main", false), "in_sync");
     assert_eq!(mgr_b.list_layers_for_view_summary("main").unwrap().len(), 2);
 
     // 3. Machine A pushes l_a3; Machine B commits offline l_b3 (diverged!)

@@ -347,6 +347,31 @@ impl VaultManager {
         ))
     }
 
+    /// Best-effort sync of `view_name` with the remote provider, for refresh/list actions.
+    ///
+    /// - Not mounted: reconciles like a mount would (fast-forwards a cleanly-behind head,
+    ///   pushes a cleanly-ahead one). Divergence is left for the caller's normal error path.
+    /// - Mounted: the live head must not move underneath the mount, so only remote tips are
+    ///   discovered and cached (they surface as sibling tips for "Merge remote").
+    ///
+    /// Returns a short status string; provider outages and divergence are not errors here.
+    pub fn sync_view_with_remote_best_effort(&self, view_name: &str, mounted: bool) -> &'static str {
+        if self.remote_provider().is_none() {
+            return "no_remote";
+        }
+        if mounted {
+            return match self.open_view(view_name) {
+                Ok(view) if !view.sibling_tips().is_empty() => "remote_ahead",
+                Ok(_) => "in_sync",
+                Err(_) => "unavailable",
+            };
+        }
+        match self.reconcile_view_for_mount(view_name) {
+            Ok(status) => status,
+            Err(_) => "unavailable",
+        }
+    }
+
     /// Verify fail-closed that `view_name` is in sync with the configured remote provider.
     pub fn ensure_view_in_sync(&self, view_name: &str) -> Result<()> {
         validate_id("view name", view_name)?;
