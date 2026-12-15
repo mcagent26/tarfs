@@ -393,7 +393,7 @@ pub(crate) fn verify_view_in_sync(
 
     if local_hid != remote_hid {
         return Err(anyhow!(
-            "View '{view_name}' is out of sync with remote (local head: {:?}, remote head: {:?}); sync or re-pull from cloud before continuing",
+            "View '{view_name}' is out of sync with remote (local head: {:?}, remote head: {:?}); the remote has newer changes. If the view is mounted, unmount it, then re-pull the remote head (or mount it again, which reconciles automatically); if you also have local changes, merge remote instead",
             local_hid,
             remote_hid
         ));
@@ -452,7 +452,7 @@ pub(crate) fn verify_view_in_sync_for_snapshot(
             }
         }
         return Err(anyhow!(
-            "View '{view_name}' is out of sync with remote (local head: {:?}, remote head: {:?}); merge, save as a new view, or re-pull from cloud before snapshotting",
+            "View '{view_name}' is out of sync with remote (local head: {:?}, remote head: {:?}); the remote has newer changes. Unmount the view and re-pull the remote head (or mount it again), merge remote if you also have local changes, or save as a new view",
             local_hid,
             remote_hid
         ));
