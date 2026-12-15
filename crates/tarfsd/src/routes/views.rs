@@ -11,6 +11,18 @@ pub(super) async fn api_list_views(
         Ok(m) => m,
         Err(e) => return err_json(e),
     };
+    if q.sync_remote && mgr.remote_provider().is_some() {
+        let vault_id = mgr.header.vault_id.clone();
+        if let Ok(views) = mgr.list_views() {
+            for v in views {
+                let mounted = matches!(
+                    state.get_mount_for_vault(Some(&vault_id), &v.view_name),
+                    Ok(Some(_))
+                );
+                mgr.sync_view_with_remote_best_effort(&v.view_name, mounted);
+            }
+        }
+    }
     match mgr.list_views() {
         Ok(views) => ok_json(views),
         Err(e) => err_json(e),
@@ -47,6 +59,15 @@ pub(super) async fn api_list_layers(
         Ok(m) => m,
         Err(e) => return err_json(e),
     };
+    // Refreshing the snapshot list also syncs with the remote so newer remote snapshots show up.
+    if mgr.remote_provider().is_some() {
+        let vault_id = mgr.header.vault_id.clone();
+        let mounted = matches!(
+            state.get_mount_for_vault(Some(&vault_id), &view_name),
+            Ok(Some(_))
+        );
+        mgr.sync_view_with_remote_best_effort(&view_name, mounted);
+    }
     match mgr.list_layers_for_view_summary(&view_name) {
         Ok(layers) => ok_json(layers),
         Err(e) => err_json(e),

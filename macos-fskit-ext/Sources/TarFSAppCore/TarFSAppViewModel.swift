@@ -1869,7 +1869,10 @@ public final class TarFSAppViewModel: ObservableObject {
     func fetchAvailableViews(vaultId: String?) async -> [String] {
         guard let vid = resolvedVaultId(vaultId) else { return [] }
         do {
-            let resp = try await requestJSON(path: "/api/v1/views\(vaultQuery(vid))", longRunning: true)
+            // sync_remote: refreshing the view list also syncs views with the remote drive.
+            let q = vaultQuery(vid)
+            let listPath = "/api/v1/views" + (q.isEmpty ? "?sync_remote=true" : q + "&sync_remote=true")
+            let resp = try await requestJSON(path: listPath, longRunning: true)
             if let list = resp["data"] as? [[String: Any]] {
                 let names = list.compactMap { $0["view_name"] as? String }
                 return Array(Set(names)).sorted()

@@ -137,9 +137,11 @@ pub(super) async fn api_merge(
                     .cloned()
                     .ok_or_else(|| anyhow::anyhow!("No sibling tips found to merge"))?
             } else if let Some(ref h) = req.head {
+                pick_up_remote_changes(&mgr, &view, &view_name, task)?;
                 task.set_running(40, "Merging head…");
                 view.merge_from_head(h, req.source_view.as_deref())?
             } else if let Some(ref src) = req.source_view {
+                pick_up_remote_changes(&mgr, &view, &view_name, task)?;
                 task.set_running(40, "Merging source view…");
                 view.merge_from(src)?
             } else {
@@ -252,4 +254,26 @@ pub(super) async fn api_resolve(
         }
         Err(e) => err_json(e),
     }
+}
+
+/// Before merging another view or head into `view`, fold in any newer snapshots published
+/// to the remote provider (e.g. from another machine), so a merge never works on a stale head.
+fn pick_up_remote_changes(
+    mgr: &tarfs_vfs::manager::VaultManager,
+    view: &Arc<tarfs_vfs::view::TarFsView>,
+    view_name: &str,
+    task: &TaskHandle,
+) -> anyhow::Result<()> {
+    let Some(provider) = mgr.remote_provider() else {
+        return Ok(());
+    };
+    task.set_running(10, "Checking remote for newer snapshots…");
+    let siblings = mgr
+        .refresh_remote_tips_for_view(view, view_name, provider.as_ref())
+        .map_err(|e| anyhow::anyhow!("Failed to refresh remote tips before merge: {e:#}"))?;
+    if !siblings.is_empty() {
+        task.set_running(25, "Merging newer remote snapshots…");
+        view.merge_sibling_tips()?;
+    }
+    Ok(())
 }

@@ -461,6 +461,9 @@ pub struct BrowseQuery {
     pub vault_id: Option<String>,
     #[serde(rename = "async", default)]
     pub is_async: bool,
+    /// When true, listing routes first sync the view(s) with the remote provider (best effort).
+    #[serde(default)]
+    pub sync_remote: bool,
 }
 
 #[derive(Deserialize, Debug)]
